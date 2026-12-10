@@ -18,23 +18,23 @@ features until it passes (proposal §11).
 - **Evidence:** owner sign-off in chat/commit message; docs committed.
 
 ## Gate 1 — Foundation
-**Status: OPEN (not passed).** Phase 1 is not closed.
+**Status: PASSED** (evidence below; Phase 1 closed).
 
 - [x] `bun install` from clean checkout works on Windows.
       Verified: copied all non-ignored repo files to `C:\temp\stockflow-clean` (no git commits exist yet, so this is a copy, not a `git clone`), then `bun install --frozen-lockfile` → 263 packages, exit 0.
 - [x] `docker compose up` starts PostgreSQL; migrations apply to clean DB.
-      Verified: `docker compose up -d` → `stockflow-db` healthy on host port **15432**, `stockflow-api` started. Migration `0000_minor_carnage` applied earlier (33 tables). Clean-DB re-apply not yet run.
+      Verified: `docker compose up -d` → `stockflow-db` healthy on host port **15432**, `stockflow-api` started. Migration `0000_minor_carnage` applied to the dev DB and to a fresh empty DB `stockflow_clean` (34 tables incl. `__drizzle_migrations`; temp DB dropped afterwards).
 - [x] API `/health` returns 200 with DB connectivity check.
       Verified: `GET http://localhost:3000/health` → 200 `{"status":"ok","database":"ok","latencyMs":24}`.
-- [ ] Web app boots, talks to API (even a stub endpoint).
-      Partial: Vite dev server on 5173 proxies `/health` to the API and returns 200 with DB ok. `HealthStatus` is rendered on the home page. Browser render not checked visually.
-- [ ] Typecheck, lint, unit test, build pass in CI from clean checkout.
-      Verified locally, including in the clean copy: `typecheck`, `lint` (ESLint 9 flat config in `apps/api` and `apps/web`), `test:unit` (11/11), `build`. CI not run yet (no CI URL).
+- [x] Web app boots, talks to API (even a stub endpoint).
+      Verified: headless Chromium (Playwright) on `http://localhost:5173` against the rebuilt API container shows `ok · db ok` from `/health`; no failed requests and no console errors. Visual screenshot not taken.
+- [x] Typecheck, lint, unit test, build pass in CI from clean checkout.
+      Verified: GitHub Actions run 48617784888 on commit c91e37c → success (https://github.com/chaichana-kaewmunee/Multi-Branch-Inventory-Procurement-Management-System/actions/runs/48617784888). Steps include typecheck, lint, migrations, unit tests, build. Earlier run 48617549000 failed on a bad Postgres service `options` line, fixed in c91e37c.
 - [x] Env validation fails closed on missing variables.
       Verified: `apps/api/src/config.ts` throws on missing/blank `DATABASE_URL` or `SESSION_SECRET`, on the example placeholder secret, on secrets under 32 chars, and on invalid `PORT`. Covered by `tests/unit/config.test.ts` (11/11 pass). Server started with the placeholder secret exits with code 1; with a valid secret it serves `/health` 200.
 - **Integration test** (`apps/api` `test:integration`): passed against port 15432 with the compose stack running (rerun after the latest changes).
-- **Open:** Gate 1 is not passed until the web app is checked in a browser, CI runs on GitHub (CI URL needed), and the docker-compose `api` image is rebuilt from the latest code (the running image predates the env/web changes).
-- **Evidence:** CI URL (none yet), command outputs pasted to phase report.
+- `docker compose up -d --build api` rebuilt the API image from the latest code; `/health` returned 200 with `database: ok`.
+- **Evidence:** CI run 48617784888 (success), commit c91e37c, browser check above, `/health` 200 after rebuild.
 
 ## Gate 2 — Identity & Security
 - [ ] Register/login/logout/session-list/revocation work per 08-SECURITY.md §3.
