@@ -1,0 +1,25 @@
+# dependencies
+node_modules/
+bun_modules/
+
+# build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# environment
+.env
+.env.*
+!.env.example
+
+# logs
+*.log
+
+# os / editor
+.DS_Store
+Thumbs.db
+
+# test / coverage
+coverage/
+playwright-report/
+test-results/

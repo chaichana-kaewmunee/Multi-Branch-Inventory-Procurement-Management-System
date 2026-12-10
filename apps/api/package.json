@@ -1,0 +1,29 @@
+{
+  "name": "@stockflow/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --watch src/server.ts",
+    "build": "bun build ./src/server.ts --target bun --outdir dist --minify",
+    "typecheck": "bunx tsc -b --noEmit",
+    "lint": "bunx eslint .",
+    "test:unit": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@stockflow/contracts": "workspace:*",
+    "@stockflow/database": "workspace:*",
+    "@stockflow/shared": "workspace:*",
+    "dotenv": "^16.6.1",
+    "drizzle-orm": "^0.44.0",
+    "elysia": "^1.4.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "9",
+    "@types/bun": "^1.2.16",
+    "eslint": "9",
+    "globals": "16",
+    "typescript-eslint": "8",
+    "vitest": "^3.2.4"
+  }
+}

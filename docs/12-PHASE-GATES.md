@@ -1,0 +1,93 @@
+# STOCKFLOW — Phase Gate Acceptance Criteria
+
+**Status:** Draft v0.1 — Phase 0
+A gate is binary: every criterion is verifiable, and evidence is recorded
+(command output, test run, screenshot). If a gate fails, work stops on new
+features until it passes (proposal §11).
+
+---
+
+## Gate 0 — Planning Complete
+- [ ] All 15 proposal ODRs **and** the 7 added ODRs (07-OWNER-DECISIONS.md) are ACCEPTED or REJECTED.
+- [ ] Business scope fixed; out-of-scope list agreed (PRD §Scope).
+- [ ] Every critical workflow has a state machine (06-BUSINESS-RULES.md §6).
+- [ ] Database ownership per table decided (04-DATABASE.md §Table ownership).
+- [ ] Security boundaries defined (08-SECURITY.md §STRIDE).
+- [ ] Test contract lists exist (09-TESTING.md) for unit/integration/concurrency/E2E.
+- [ ] Risk register reviewed (10-RISK-REGISTER.md).
+- **Evidence:** owner sign-off in chat/commit message; docs committed.
+
+## Gate 1 — Foundation
+**Status: OPEN (not passed).** Phase 1 is not closed.
+
+- [x] `bun install` from clean checkout works on Windows.
+      Verified: copied all non-ignored repo files to `C:\temp\stockflow-clean` (no git commits exist yet, so this is a copy, not a `git clone`), then `bun install --frozen-lockfile` → 263 packages, exit 0.
+- [x] `docker compose up` starts PostgreSQL; migrations apply to clean DB.
+      Verified: `docker compose up -d` → `stockflow-db` healthy on host port **15432**, `stockflow-api` started. Migration `0000_minor_carnage` applied earlier (33 tables). Clean-DB re-apply not yet run.
+- [x] API `/health` returns 200 with DB connectivity check.
+      Verified: `GET http://localhost:3000/health` → 200 `{"status":"ok","database":"ok","latencyMs":24}`.
+- [ ] Web app boots, talks to API (even a stub endpoint).
+      Partial: Vite dev server on 5173 proxies `/health` to the API and returns 200 with DB ok. `HealthStatus` is rendered on the home page. Browser render not checked visually.
+- [ ] Typecheck, lint, unit test, build pass in CI from clean checkout.
+      Verified locally, including in the clean copy: `typecheck`, `lint` (ESLint 9 flat config in `apps/api` and `apps/web`), `test:unit` (11/11), `build`. CI not run yet (no CI URL).
+- [x] Env validation fails closed on missing variables.
+      Verified: `apps/api/src/config.ts` throws on missing/blank `DATABASE_URL` or `SESSION_SECRET`, on the example placeholder secret, on secrets under 32 chars, and on invalid `PORT`. Covered by `tests/unit/config.test.ts` (11/11 pass). Server started with the placeholder secret exits with code 1; with a valid secret it serves `/health` 200.
+- **Integration test** (`apps/api` `test:integration`): passed against port 15432 with the compose stack running (rerun after the latest changes).
+- **Open:** Gate 1 is not passed until the web app is checked in a browser, CI runs on GitHub (CI URL needed), and the docker-compose `api` image is rebuilt from the latest code (the running image predates the env/web changes).
+- **Evidence:** CI URL (none yet), command outputs pasted to phase report.
+
+## Gate 2 — Identity & Security
+- [ ] Register/login/logout/session-list/revocation work per 08-SECURITY.md §3.
+- [ ] Argon2id hashing + lockout enforced (SEC-16).
+- [ ] CSRF enforced (SEC-18); cookies have all flags (SEC-17).
+- [ ] RBAC + branch scope enforced server-side (SEC-06…11).
+- [ ] All SEC-01…SEC-23 tests exist and pass.
+- [ ] Audit log records every mutation in-transaction.
+- **Evidence:** security suite output; manual red-team pass notes.
+
+## Gate 3 — Inventory Core
+- [ ] Product/warehouse/branch/category/unit CRUD with per-org SKU uniqueness.
+- [ ] Receive/adjust posting writes movement + balance atomically (BR-002/021).
+- [ ] Adjustment workflow states enforced; posting idempotent.
+- [ ] Reconciliation SQL: `SUM(movements) == balance` for all rows — zero mismatches.
+- [ ] C-01, C-02, C-07 concurrency tests pass (never negative; no double effect).
+- [ ] Ledger is append-only at DB privilege level (SEC-15).
+- [ ] Product with stock cannot be deactivated.
+- **Evidence:** test run output including concurrency suite + reconciliation result.
+
+## Gate 4 — Procurement & Receiving
+- [ ] Supplier CRUD; PO create/submit/approve/cancel per state machine.
+- [ ] Self-approval blocked (BR-024); approver requires `purchase.approve`.
+- [ ] Partial receiving works; PO status transitions correctly (BR-050).
+- [ ] Over-receive rejected (BR-042); damaged qty policy per ODR-16.
+- [ ] Idempotent posting (SEC-12/13); C-03/C-05 pass.
+- [ ] Audit trail covers the whole workflow.
+- **Evidence:** workflow test run; one manual end-to-end walkthrough recorded.
+
+## Gate 5 — Warehouse Operations
+- [ ] Transfer workflow states enforced with row locks (C-04).
+- [ ] After dispatch: source reduced, in-transit recorded, destination untouched;
+      after receive: destination increased, in-transit cleared — reconciliation clean.
+- [ ] Same-warehouse/self-state-violation rejections tested.
+- [ ] Stock count → variance → adjustment document → posting works end to end.
+- [ ] Cancellation rules enforced everywhere.
+- **Evidence:** test output + reconciliation; transfer ledger walkthrough.
+
+## Gate 6 — Reports & Frontend Complete
+- [ ] Dashboard cards match real queries (spot-checked against SQL).
+- [ ] All report endpoints in 05-API.md implemented with filters + pagination.
+- [ ] CSV export correct for large-ish datasets.
+- [ ] i18n TH/EN complete on shipped screens; no missing keys.
+- [ ] Loading/empty/error states on all async views; forms validate.
+- [ ] No critical UI flow missing (compare with PRD screen list).
+- **Evidence:** screenshots; report-vs-SQL cross-check notes.
+
+## Gate 7 — Production Hardening
+- [ ] Playwright critical journeys (09-TESTING.md §6) green.
+- [ ] Security regression suite green; manual red-team pass done.
+- [ ] Docker production build runs; deploy-from-scratch on clean VPS/container rehearsed.
+- [ ] Migrations apply from empty DB; backup/restore procedure tested.
+- [ ] Performance spot-checks on indexed hot queries (EXPLAIN, no seq scans on hot paths).
+- [ ] README, ARCHITECTURE, SECURITY, TESTING docs final; demo credentials provided.
+- [ ] No open P0/P1 defects.
+- **Evidence:** full CI run, deploy log, backup/restore log.

@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/shared" },
+    { "path": "./packages/contracts" },
+    { "path": "./database" },
+    { "path": "./apps/api" },
+    { "path": "./apps/web" }
+  ]
+}

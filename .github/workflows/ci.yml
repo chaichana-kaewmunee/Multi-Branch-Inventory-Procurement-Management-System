@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-gates:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: stockflow
+          POSTGRES_PASSWORD: stockflow
+          POSTGRES_DB: stockflow
+        ports:
+          - 5432:5432
+        options: >-
+          health-cmd: pg_isready
+          health-interval: 5s
+          health-timeout: 5s
+          health-retries: 10
+    env:
+      DATABASE_URL: postgresql://stockflow:stockflow@localhost:5432/stockflow
+      SESSION_SECRET: ci-session-secret-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Generate migrations
+        run: bun run db:generate
+
+      - name: Apply migrations
+        run: bun run db:migrate
+
+      - name: Unit tests
+        run: bun run test:unit
+
+      - name: Build
+        run: bun run build
