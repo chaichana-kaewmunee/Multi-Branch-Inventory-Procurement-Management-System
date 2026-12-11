@@ -51,8 +51,8 @@ export const SYSTEM_ROLES: Record<string, string[]> = {
   owner: ALL,
   admin: ALL,
   manager: [
-    'product.read', 'product.create', 'product.update',
-    'warehouse.read', 'inventory.read',
+    'product.read', 'product.create', 'product.update', 'product.delete',
+    'warehouse.read', 'warehouse.manage', 'inventory.read',
     'inventory.adjust.create', 'inventory.adjust.approve', 'inventory.adjust.post',
     'supplier.read',
     'purchase.read', 'purchase.create', 'purchase.update', 'purchase.approve',

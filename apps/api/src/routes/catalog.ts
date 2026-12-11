@@ -1,0 +1,203 @@
+/**
+ * Catalog routes (Phase 3): products and warehouses under /api/v1.
+ * Thin handlers: session + CSRF, then authorize() for org, permission and branch scope,
+ * then the catalog service. Foreign-org ids return 404 (SEC-01/02).
+ */
+import { Elysia, t } from 'elysia';
+import { authorize } from '../auth/rbac.js';
+import { requireSession } from './auth.js';
+import * as catalog from '../catalog/service.js';
+
+type ErrorBody = { success: false; error: { code: string; message: string } };
+
+function errorBody(code: string, message: string): ErrorBody {
+  return { success: false, error: { code, message } };
+}
+
+/** Session, CSRF (unsafe methods), active org membership, permission and optional branch scope. */
+async function gate(request: Request, permission: string, branchId?: string) {
+  const session = await requireSession(request, request.method);
+  if ('status' in session) {
+    return { ok: false as const, status: session.status, body: errorBody(session.code, session.message) };
+  }
+  const result = await authorize({
+    userId: session.ctx.userId,
+    organizationHeader: request.headers.get('x-active-organization'),
+    permission,
+    branchId,
+  });
+  if ('status' in result) {
+    return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
+  }
+  return { ok: true as const, orgId: result.access.organizationId };
+}
+
+const uuid = t.String({ format: 'uuid' });
+const idParams = t.Object({ id: uuid });
+const listQuery = t.Object({
+  page: t.Optional(t.Numeric({ minimum: 1 })),
+  limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100 })),
+  search: t.Optional(t.String({ maxLength: 100 })),
+});
+
+export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
+  .get(
+    '/products',
+    async ({ query, request, set }) => {
+      const g = await gate(request, 'product.read');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const data = await catalog.listProducts(g.orgId, {
+        page: query.page ?? 1,
+        limit: query.limit ?? 20,
+        search: query.search,
+      });
+      return { success: true, data };
+    },
+    { query: listQuery },
+  )
+  .post(
+    '/products',
+    async ({ body, request, set }) => {
+      const g = await gate(request, 'product.create');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await catalog.createProduct(g.orgId, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      set.status = 201;
+      return { success: true, data: r.value };
+    },
+    {
+      body: t.Object({
+        sku: t.String({ minLength: 1, maxLength: 100 }),
+        name: t.String({ minLength: 1, maxLength: 255 }),
+        categoryId: t.Optional(uuid),
+        unitId: uuid,
+      }),
+    },
+  )
+  .get(
+    '/products/:id',
+    async ({ params, request, set }) => {
+      const g = await gate(request, 'product.read');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const row = await catalog.getProduct(g.orgId, params.id);
+      if (!row) {
+        set.status = 404;
+        return errorBody('NOT_FOUND', 'Product not found');
+      }
+      return { success: true, data: row };
+    },
+    { params: idParams },
+  )
+  .patch(
+    '/products/:id',
+    async ({ params, body, request, set }) => {
+      const g = await gate(request, 'product.update');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await catalog.updateProduct(g.orgId, params.id, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    {
+      params: idParams,
+      body: t.Object({
+        name: t.Optional(t.String({ minLength: 1, maxLength: 255 })),
+        categoryId: t.Optional(uuid),
+      }),
+    },
+  )
+  .delete(
+    '/products/:id',
+    async ({ params, request, set }) => {
+      const g = await gate(request, 'product.delete');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await catalog.deactivateProduct(g.orgId, params.id);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    { params: idParams },
+  )
+  .get('/warehouses', async ({ request, set }) => {
+    const g = await gate(request, 'warehouse.read');
+    if (!g.ok) {
+      set.status = g.status;
+      return g.body;
+    }
+    return { success: true, data: await catalog.listWarehouses(g.orgId) };
+  })
+  .post(
+    '/warehouses',
+    async ({ body, request, set }) => {
+      // Branch scope: the caller must have access to the branch the warehouse belongs to.
+      const g = await gate(request, 'warehouse.manage', body.branchId);
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await catalog.createWarehouse(g.orgId, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      set.status = 201;
+      return { success: true, data: r.value };
+    },
+    {
+      body: t.Object({
+        branchId: uuid,
+        code: t.String({ minLength: 1, maxLength: 20 }),
+        name: t.String({ minLength: 1, maxLength: 200 }),
+      }),
+    },
+  )
+  .delete(
+    '/warehouses/:id',
+    async ({ params, request, set }) => {
+      const first = await gate(request, 'warehouse.manage');
+      if (!first.ok) {
+        set.status = first.status;
+        return first.body;
+      }
+      const warehouse = await catalog.getWarehouse(first.orgId, params.id);
+      if (!warehouse) {
+        set.status = 404;
+        return errorBody('NOT_FOUND', 'Warehouse not found');
+      }
+      // Re-check with the warehouse's branch so branch-scoped users are limited to their branches.
+      const scoped = await gate(request, 'warehouse.manage', warehouse.branchId);
+      if (!scoped.ok) {
+        set.status = scoped.status;
+        return scoped.body;
+      }
+      const r = await catalog.deactivateWarehouse(scoped.orgId, params.id);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    { params: idParams },
+  );
