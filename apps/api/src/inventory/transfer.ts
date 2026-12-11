@@ -1,5 +1,5 @@
 import { getDb, schema } from '@stockflow/database';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray } from 'drizzle-orm';
 import { CounterService } from './counter.js';
 import { postStockMovement } from './stock.js';
 import { AuditService } from './audit.js';
@@ -46,6 +46,15 @@ export class TransferService {
         .where(and(eq(schema.warehouses.id, data.destinationWarehouseId), eq(schema.warehouses.organizationId, organizationId)))
         .limit(1);
       if (!dstWh) throw new TransferError(404, 'NOT_FOUND', 'Destination warehouse not found');
+
+      const productIds = [...new Set(data.items.map((i) => i.productId))];
+      const foundProducts = await tx
+        .select({ id: schema.products.id })
+        .from(schema.products)
+        .where(and(eq(schema.products.organizationId, organizationId), inArray(schema.products.id, productIds)));
+      if (foundProducts.length !== productIds.length) {
+        throw new TransferError(404, 'NOT_FOUND', 'Product not found');
+      }
 
       const [transfer] = await tx.insert(schema.stockTransfers).values({
         organizationId,

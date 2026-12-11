@@ -4,6 +4,8 @@
  * then the catalog service. Foreign-org ids return 404 (SEC-01/02).
  */
 import { Elysia, t } from 'elysia';
+import { eq } from 'drizzle-orm';
+import { getDb, schema } from '@stockflow/database';
 import { authorize } from '../auth/rbac.js';
 import { requireSession } from './auth.js';
 import * as catalog from '../catalog/service.js';
@@ -200,4 +202,30 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
       return { success: true, data: r.value };
     },
     { params: idParams },
-  );
+  )
+  .get('/units', async ({ request, set }) => {
+    const g = await gate(request, 'product.read');
+    if (!g.ok) {
+      set.status = g.status;
+      return g.body;
+    }
+    const db = getDb();
+    const items = await db
+      .select()
+      .from(schema.productUnits)
+      .where(eq(schema.productUnits.organizationId, g.orgId));
+    return { success: true, data: items };
+  })
+  .get('/branches', async ({ request, set }) => {
+    const g = await gate(request, 'warehouse.read');
+    if (!g.ok) {
+      set.status = g.status;
+      return g.body;
+    }
+    const db = getDb();
+    const items = await db
+      .select()
+      .from(schema.branches)
+      .where(eq(schema.branches.organizationId, g.orgId));
+    return { success: true, data: items };
+  });

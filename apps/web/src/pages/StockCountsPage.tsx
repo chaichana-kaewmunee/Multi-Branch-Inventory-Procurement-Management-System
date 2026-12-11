@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState } from '../components/AsyncState';
 import { apiRequest, ApiClientError } from '../lib/api';
@@ -11,15 +11,47 @@ interface StockCountRow {
   createdAt: string;
 }
 
+interface WarehouseRow { id: string; code: string; name: string; isActive: boolean }
+
 export function StockCountsPage() {
   const t = useT();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [warehouseId, setWarehouseId] = useState('');
+  const [referencePeriod, setReferencePeriod] = useState('2026-12');
 
   const counts = useQuery({
     queryKey: ['stock-counts', page],
     queryFn: () => apiRequest<{ items: StockCountRow[]; total: number }>(`/api/v1/stock-counts?page=${page}&limit=20`),
+  });
+
+  const warehouses = useQuery({
+    queryKey: ['warehouses'],
+    queryFn: () => apiRequest<WarehouseRow[]>('/api/v1/warehouses'),
+    enabled: showForm,
+  });
+
+  const warehouseList = (warehouses.data ?? []).filter((w) => w.isActive);
+
+  const createCount = useMutation({
+    mutationFn: () =>
+      apiRequest('/api/v1/stock-counts', {
+        method: 'POST',
+        body: JSON.stringify({
+          warehouseId: warehouseId || warehouseList[0]?.id,
+          referencePeriod: referencePeriod.trim(),
+        }),
+      }),
+    onSuccess: () => {
+      setActionError(null);
+      setShowForm(false);
+      void qc.invalidateQueries({ queryKey: ['stock-counts'] });
+    },
+    onError: (err) => {
+      setActionError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+    },
   });
 
   const action = useMutation({
@@ -34,12 +66,47 @@ export function StockCountsPage() {
     },
   });
 
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!referencePeriod.trim()) {
+      setActionError('Reference period is required');
+      return;
+    }
+    createCount.mutate();
+  }
+
   const items = counts.data?.items ?? [];
   const total = counts.data?.total ?? 0;
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold text-white">{t('navStockCounts')}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold text-white">{t('navStockCounts')}</h1>
+        <button
+          type="button"
+          onClick={() => setShowForm(true)}
+          className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+        >
+          + New Stock Count
+        </button>
+      </div>
+
+      {showForm && (
+        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:grid-cols-2">
+          <select value={warehouseId || warehouseList[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white">
+            {warehouseList.map((w) => <option key={w.id} value={w.id}>{w.code} — {w.name}</option>)}
+          </select>
+          <input value={referencePeriod} onChange={(e) => setReferencePeriod(e.target.value)} placeholder="Period (e.g. 2026-12)" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white" />
+          <div className="flex gap-2 sm:col-span-2">
+            <button type="submit" disabled={createCount.isPending} className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50">
+              Create Stock Count
+            </button>
+            <button type="button" onClick={() => setShowForm(false)} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
 
       {actionError && (
         <div className="rounded-lg border border-rose-800 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">

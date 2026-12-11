@@ -11,7 +11,7 @@ describe('parseConfig (fail closed)', () => {
   it('accepts a complete config and applies defaults', () => {
     const cfg = parseConfig(valid);
     expect(cfg.port).toBe(3000);
-    expect(cfg.nodeEnv).toBe('development');
+    expect(cfg.nodeEnv).toBe('production');
     expect(cfg.corsOrigin).toBe('http://localhost:5173');
     expect(cfg.sessionSecret).toBe(SECRET);
   });

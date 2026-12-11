@@ -110,3 +110,54 @@ export async function resolveWarehouseBranch(organizationId: string, warehouseId
     .limit(1);
   return wh?.branchId;
 }
+
+/** Looks up the branchId of an org-scoped document entity for /:id branch-scope enforcement. */
+export async function resolveEntityBranch(
+  entity: 'adjustment' | 'transfer' | 'purchase_order' | 'goods_receipt' | 'stock_count',
+  organizationId: string,
+  entityId: string,
+): Promise<string | undefined> {
+  if (!UUID.test(organizationId) || !UUID.test(entityId)) return undefined;
+  const db = getDb();
+  let warehouseId: string | undefined;
+
+  if (entity === 'adjustment') {
+    const [r] = await db
+      .select({ warehouseId: schema.inventoryAdjustments.warehouseId })
+      .from(schema.inventoryAdjustments)
+      .where(and(eq(schema.inventoryAdjustments.id, entityId), eq(schema.inventoryAdjustments.organizationId, organizationId)))
+      .limit(1);
+    warehouseId = r?.warehouseId;
+  } else if (entity === 'transfer') {
+    const [r] = await db
+      .select({ warehouseId: schema.stockTransfers.sourceWarehouseId })
+      .from(schema.stockTransfers)
+      .where(and(eq(schema.stockTransfers.id, entityId), eq(schema.stockTransfers.organizationId, organizationId)))
+      .limit(1);
+    warehouseId = r?.warehouseId;
+  } else if (entity === 'purchase_order') {
+    const [r] = await db
+      .select({ warehouseId: schema.purchaseOrders.warehouseId })
+      .from(schema.purchaseOrders)
+      .where(and(eq(schema.purchaseOrders.id, entityId), eq(schema.purchaseOrders.organizationId, organizationId)))
+      .limit(1);
+    warehouseId = r?.warehouseId;
+  } else if (entity === 'goods_receipt') {
+    const [r] = await db
+      .select({ warehouseId: schema.goodsReceipts.warehouseId })
+      .from(schema.goodsReceipts)
+      .where(and(eq(schema.goodsReceipts.id, entityId), eq(schema.goodsReceipts.organizationId, organizationId)))
+      .limit(1);
+    warehouseId = r?.warehouseId;
+  } else if (entity === 'stock_count') {
+    const [r] = await db
+      .select({ warehouseId: schema.stockCounts.warehouseId })
+      .from(schema.stockCounts)
+      .where(and(eq(schema.stockCounts.id, entityId), eq(schema.stockCounts.organizationId, organizationId)))
+      .limit(1);
+    warehouseId = r?.warehouseId;
+  }
+
+  if (!warehouseId) return undefined;
+  return resolveWarehouseBranch(organizationId, warehouseId);
+}

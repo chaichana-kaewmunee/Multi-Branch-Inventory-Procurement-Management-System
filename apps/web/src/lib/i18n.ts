@@ -4,14 +4,22 @@ export type Locale = 'th' | 'en';
 
 const STORAGE_KEY = 'stockflow_locale';
 
+function syncDocumentLang(locale: Locale) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = locale;
+  }
+}
+
 function initialLocale(): Locale {
+  let locale: Locale = 'th';
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === 'th' || saved === 'en') return saved;
+    if (saved === 'th' || saved === 'en') locale = saved;
   } catch {
     // ignore storage errors
   }
-  return 'th';
+  syncDocumentLang(locale);
+  return locale;
 }
 
 const dict = {
@@ -36,6 +44,7 @@ const dict = {
     signOut: 'ออกจากระบบ',
     loading: 'กำลังโหลดข้อมูล...',
     empty: 'ไม่พบข้อมูล',
+    emptyDescription: 'ยังไม่มีรายการในหน้านี้',
     errorGeneric: 'เกิดข้อผิดพลาดในการโหลดข้อมูล',
     retry: 'ลองใหม่',
     exportCsv: 'ส่งออก CSV',
@@ -61,6 +70,16 @@ const dict = {
     previous: 'ก่อนหน้า',
     next: 'ถัดไป',
     page: 'หน้า',
+    showingRecords: 'แสดงรายการ',
+    ofTotal: 'จากทั้งหมด',
+    close: 'ปิด',
+    cancel: 'ยกเลิก',
+    confirm: 'ยืนยัน',
+    processing: 'กำลังดำเนินการ...',
+    reasonLabel: 'เหตุผล',
+    reasonPlaceholder: 'ระบุเหตุผล...',
+    reasonRequired: 'กรุณาระบุเหตุผล',
+    dismissNotification: 'ปิดการแจ้งเตือน',
     comingSoonNote: 'พร้อมเชื่อมต่อ API แล้ว',
   },
   en: {
@@ -84,6 +103,7 @@ const dict = {
     signOut: 'Sign out',
     loading: 'Loading...',
     empty: 'No records found',
+    emptyDescription: 'There are no items to display yet.',
     errorGeneric: 'Failed to load data',
     retry: 'Retry',
     exportCsv: 'Export CSV',
@@ -109,6 +129,16 @@ const dict = {
     previous: 'Previous',
     next: 'Next',
     page: 'Page',
+    showingRecords: 'Showing',
+    ofTotal: 'of',
+    close: 'Close',
+    cancel: 'Cancel',
+    confirm: 'Confirm',
+    processing: 'Processing...',
+    reasonLabel: 'Reason',
+    reasonPlaceholder: 'Enter a reason...',
+    reasonRequired: 'Reason is required',
+    dismissNotification: 'Dismiss notification',
     comingSoonNote: 'Connected to live API',
   },
 } as const;
@@ -129,6 +159,7 @@ export const useI18nStore = create<I18nState>((set, get) => ({
     } catch {
       // ignore
     }
+    syncDocumentLang(locale);
     set({ locale });
   },
   toggleLocale: () => {

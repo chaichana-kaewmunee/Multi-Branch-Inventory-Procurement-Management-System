@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import './index.css';
 import { AppShell } from './components/AppShell';
 import { LoadingState } from './components/AsyncState';
+import { ToastViewport } from './components/ui';
 import { hydrateAuth, useAuthStore } from './lib/auth';
 import { DashboardPage } from './pages/DashboardPage';
 import { GoodsReceiptsPage } from './pages/GoodsReceiptsPage';
@@ -77,6 +78,7 @@ function RootApp() {
   return (
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <ToastViewport />
     </QueryClientProvider>
   );
 }

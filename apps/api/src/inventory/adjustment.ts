@@ -1,5 +1,5 @@
 import { getDb, schema } from '@stockflow/database';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray } from 'drizzle-orm';
 import { CounterService } from './counter.js';
 import { AuditService } from './audit.js';
 import { postStockMovement } from './stock.js';
@@ -20,6 +20,17 @@ export class AdjustmentService {
         .where(and(eq(schema.warehouses.id, data.warehouseId), eq(schema.warehouses.organizationId, organizationId)))
         .limit(1);
       if (!wh) throw new Error('Warehouse not found');
+
+      const productIds = [...new Set(data.items.map((i) => i.productId))];
+      if (productIds.length > 0) {
+        const foundProducts = await tx
+          .select({ id: schema.products.id })
+          .from(schema.products)
+          .where(and(eq(schema.products.organizationId, organizationId), inArray(schema.products.id, productIds)));
+        if (foundProducts.length !== productIds.length) {
+          throw new Error('Product not found');
+        }
+      }
 
       const [adj] = await tx.insert(schema.inventoryAdjustments).values({
         organizationId,

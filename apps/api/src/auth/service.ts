@@ -3,7 +3,7 @@
  * logout and session revocation. Route handlers stay thin and call these.
  * Errors are domain-level and never reveal whether an email exists (I4).
  */
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '@stockflow/database';
 import { hashPassword, verifyPassword, generateToken, hashToken } from './crypto.js';
 import { env } from '../env.js';
@@ -90,13 +90,11 @@ export async function login(input: {
 
   if (!user || !ok) {
     if (user) {
-      const failures = user.failedLoginCount + 1;
-      const lockedUntil = failures >= LOCKOUT_THRESHOLD ? new Date(now.getTime() + LOCKOUT_MS) : null;
       await db
         .update(schema.users)
         .set({
-          failedLoginCount: lockedUntil ? 0 : failures,
-          lockedUntil,
+          failedLoginCount: sql`CASE WHEN ${schema.users.failedLoginCount} + 1 >= ${LOCKOUT_THRESHOLD} THEN 0 ELSE ${schema.users.failedLoginCount} + 1 END`,
+          lockedUntil: sql`CASE WHEN ${schema.users.failedLoginCount} + 1 >= ${LOCKOUT_THRESHOLD} THEN NOW() + (${LOCKOUT_MS} * INTERVAL '1 millisecond') ELSE ${schema.users.lockedUntil} END`,
         })
         .where(eq(schema.users.id, user.id));
     }

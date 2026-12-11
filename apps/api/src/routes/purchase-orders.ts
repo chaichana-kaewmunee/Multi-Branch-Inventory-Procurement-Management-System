@@ -5,7 +5,7 @@
  * PATCH (draft update) and Idempotency-Key support are out of scope for this round.
  */
 import { Elysia, t } from 'elysia';
-import { authorize, resolveWarehouseBranch } from '../auth/rbac.js';
+import { authorize, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
 import { requireSession } from './auth.js';
 import {
   createPurchaseOrder,
@@ -119,6 +119,14 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         set.status = g.status;
         return g.body;
       }
+      const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
+      if (branchId) {
+        const bg = await gate(request, 'purchase.read', branchId);
+        if (!bg.ok) {
+          set.status = bg.status;
+          return bg.body;
+        }
+      }
       const r = await getPurchaseOrder(g.orgId, params.id);
       if (!r.ok) {
         set.status = r.error.status;
@@ -135,6 +143,14 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
       if (!g.ok) {
         set.status = g.status;
         return g.body;
+      }
+      const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
+      if (branchId) {
+        const bg = await gate(request, 'purchase.create', branchId);
+        if (!bg.ok) {
+          set.status = bg.status;
+          return bg.body;
+        }
       }
       const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'submit');
       if (!r.ok) {
@@ -153,6 +169,14 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         set.status = g.status;
         return g.body;
       }
+      const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
+      if (branchId) {
+        const bg = await gate(request, 'purchase.approve', branchId);
+        if (!bg.ok) {
+          set.status = bg.status;
+          return bg.body;
+        }
+      }
       const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'approve');
       if (!r.ok) {
         set.status = r.error.status;
@@ -169,6 +193,14 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
       if (!g.ok) {
         set.status = g.status;
         return g.body;
+      }
+      const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
+      if (branchId) {
+        const bg = await gate(request, 'purchase.approve', branchId);
+        if (!bg.ok) {
+          set.status = bg.status;
+          return bg.body;
+        }
       }
       const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'reject', { reason: body.reason });
       if (!r.ok) {
@@ -189,6 +221,14 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
       if (!g.ok) {
         set.status = g.status;
         return g.body;
+      }
+      const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
+      if (branchId) {
+        const bg = await gate(request, 'purchase.update', branchId);
+        if (!bg.ok) {
+          set.status = bg.status;
+          return bg.body;
+        }
       }
       const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'cancel');
       if (!r.ok) {

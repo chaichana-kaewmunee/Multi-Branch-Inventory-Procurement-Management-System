@@ -1,10 +1,15 @@
+import type { ReactNode } from 'react';
 import { useT } from '../lib/i18n';
 
 export function LoadingState({ label }: { label?: string }) {
   const t = useT();
   return (
-    <div className="flex items-center justify-center rounded-xl border border-slate-800 bg-slate-900/50 p-10 text-sm text-slate-400">
-      <span className="mr-2 inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex items-center justify-center rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-10 text-sm text-[var(--ink-muted)]"
+    >
+      <span className="mr-2 inline-block h-2 w-2 animate-pulse rounded-full bg-[var(--accent-primary)]" />
       {label ?? t('loading')}
     </div>
   );
@@ -19,13 +24,16 @@ export function ErrorState({
 }) {
   const t = useT();
   return (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-rose-900/60 bg-rose-950/30 p-8 text-center">
-      <p className="text-sm text-rose-300">{message || t('errorGeneric')}</p>
+    <div
+      role="alert"
+      className="flex flex-col items-center justify-center gap-3 rounded-[var(--radius-lg)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] p-8 text-center"
+    >
+      <p className="text-sm text-[var(--status-danger-ink)]">{message || t('errorGeneric')}</p>
       {onRetry && (
         <button
           type="button"
           onClick={onRetry}
-          className="rounded-lg border border-rose-700 bg-rose-900/50 px-3 py-1.5 text-xs font-medium text-rose-100 hover:bg-rose-800/60"
+          className="sf-focus-ring rounded-[var(--radius-sm)] border border-[var(--status-danger-border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--status-danger-ink)] hover:bg-[var(--bg-surface-hover)]"
         >
           {t('retry')}
         </button>
@@ -34,11 +42,21 @@ export function ErrorState({
   );
 }
 
-export function EmptyState({ label }: { label?: string }) {
+export function EmptyState({
+  label,
+  description,
+  action,
+}: {
+  label?: string;
+  description?: string;
+  action?: ReactNode;
+}) {
   const t = useT();
   return (
-    <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/30 p-10 text-center text-sm text-slate-400">
-      {label ?? t('empty')}
+    <div className="flex flex-col items-center justify-center gap-2 rounded-[var(--radius-lg)] border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-10 text-center">
+      <p className="text-sm font-medium text-[var(--ink-primary)]">{label ?? t('empty')}</p>
+      <p className="text-xs text-[var(--ink-muted)]">{description ?? t('emptyDescription')}</p>
+      {action && <div className="mt-2">{action}</div>}
     </div>
   );
 }

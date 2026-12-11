@@ -54,7 +54,7 @@ export function parseConfig(source: Record<string, string | undefined>): ApiConf
   return {
     databaseUrl,
     port,
-    nodeEnv: optionalValue(source, 'NODE_ENV', 'development'),
+    nodeEnv: optionalValue(source, 'NODE_ENV', 'production'),
     sessionSecret,
     corsOrigin: optionalValue(source, 'CORS_ORIGIN', 'http://localhost:5173'),
   };

@@ -1,0 +1,112 @@
+/* STOCKFLOW — Ledger Daylight Design Tokens */
+
+:root {
+  /* Core Surfaces & Canvas */
+  --bg-canvas: #f6f7f9;
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #f9fafb;
+  --bg-surface-hover: #f3f4f6;
+
+  /* Typography Ink */
+  --ink-primary: #111827;
+  --ink-muted: #4b5563;
+  --ink-subtle: #6b7280;
+  --ink-on-accent: #ffffff;
+
+  /* Structural Borders */
+  --border-hairline: #e2e6ed;
+  --border-strong: #cbd5e1;
+
+  /* Primary Operational Accent */
+  --accent-primary: #1d4ed8;
+  --accent-primary-hover: #1e40af;
+  --accent-primary-soft: #eff6ff;
+
+  /* Workflow Status Semantics (WCAG AA) */
+  --status-neutral-bg: #f3f4f6;
+  --status-neutral-ink: #374151;
+  --status-neutral-border: #d1d5db;
+
+  --status-info-bg: #eff6ff;
+  --status-info-ink: #1d4ed8;
+  --status-info-border: #bfdbfe;
+
+  --status-success-bg: #ecfdf5;
+  --status-success-ink: #047857;
+  --status-success-border: #a7f3d0;
+
+  --status-warning-bg: #fffbeb;
+  --status-warning-ink: #b45309;
+  --status-warning-border: #fde68a;
+
+  --status-danger-bg: #fef2f2;
+  --status-danger-ink: #b91c1c;
+  --status-danger-border: #fecaca;
+
+  /* Typography Families (Thai + Latin + Mono with offline fallbacks) */
+  --font-sans: 'IBM Plex Sans Thai', 'IBM Plex Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Type Scale */
+  --text-page-title: 1.25rem;   /* 20px */
+  --text-section: 0.9375rem;    /* 15px */
+  --text-body: 0.875rem;        /* 14px */
+  --text-table: 0.8125rem;      /* 13px */
+  --text-meta: 0.75rem;         /* 12px */
+
+  /* Spacing & Density */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --row-height-dense: 2.375rem; /* 38px */
+
+  /* Border Radius */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Elevation (restraint: crisp structural elevation only for overlays) */
+  --shadow-overlay: 0 8px 24px -4px rgba(17, 24, 39, 0.12), 0 2px 6px -1px rgba(17, 24, 39, 0.06);
+
+  /* Focus Ring */
+  --focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px #1d4ed8;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    color: var(--ink-primary);
+    background-color: var(--bg-canvas);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.sf-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-focus-ring:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

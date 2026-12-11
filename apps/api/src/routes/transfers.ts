@@ -1,8 +1,32 @@
 import { Elysia, t } from 'elysia';
 import { TransferError, TransferService } from '../inventory/transfer.js';
-import { authorize, resolveWarehouseBranch } from '../auth/rbac.js';
+import { authorize, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
 import { requireSession } from '../routes/auth.js';
 import { eq, and } from 'drizzle-orm';
+
+function logTransferError(
+  action: string,
+  ctx: { transferId?: string; userId?: string; orgId?: string | null },
+  err: unknown,
+) {
+  const code = err instanceof TransferError ? err.code : 'BAD_REQUEST';
+  const status = err instanceof TransferError ? err.status : 400;
+  const message = err instanceof Error ? err.message : 'Unknown error';
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      module: 'transfers',
+      action,
+      transferId: ctx.transferId ?? null,
+      userId: ctx.userId ?? null,
+      organizationId: ctx.orgId ?? null,
+      status,
+      code,
+      message,
+      timestamp: new Date().toISOString(),
+    }),
+  );
+}
 
 export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
   .derive(async ({ request, set }) => {
@@ -37,6 +61,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       const transfer = await TransferService.create(session.activeOrganizationId!, session.userId, body);
       return { success: true, data: transfer };
     } catch (e: unknown) {
+      logTransferError('create', { userId: session.userId, orgId: session.activeOrganizationId }, e);
       if (e instanceof TransferError) {
         set.status = e.status;
         return { success: false, error: { code: e.code, message: e.message } };
@@ -57,10 +82,14 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
   })
   .post('/:id/dispatch', async ({ params, session, set }) => {
     if (!session) return;
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
+      : undefined;
     const authResult = await authorize({
       userId: session.userId,
       organizationHeader: session.activeOrganizationId,
       permission: 'transfer.dispatch',
+      branchId,
     });
     if (!('access' in authResult)) {
       set.status = 403;
@@ -70,6 +99,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       const transfer = await TransferService.dispatch(params.id, session.userId, session.activeOrganizationId!);
       return { success: true, data: transfer };
     } catch (e: unknown) {
+      logTransferError('dispatch', { transferId: params.id, userId: session.userId, orgId: session.activeOrganizationId }, e);
       if (e instanceof TransferError) {
         set.status = e.status;
         return { success: false, error: { code: e.code, message: e.message } };
@@ -80,10 +110,14 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
   })
   .post('/:id/receive', async ({ params, session, set }) => {
     if (!session) return;
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
+      : undefined;
     const authResult = await authorize({
       userId: session.userId,
       organizationHeader: session.activeOrganizationId,
       permission: 'transfer.receive',
+      branchId,
     });
     if (!('access' in authResult)) {
       set.status = 403;
@@ -93,6 +127,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       const transfer = await TransferService.receive(params.id, session.userId, session.activeOrganizationId!);
       return { success: true, data: transfer };
     } catch (e: unknown) {
+      logTransferError('receive', { transferId: params.id, userId: session.userId, orgId: session.activeOrganizationId }, e);
       if (e instanceof TransferError) {
         set.status = e.status;
         return { success: false, error: { code: e.code, message: e.message } };
@@ -103,10 +138,14 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
   })
   .post('/:id/cancel', async ({ params, session, set }) => {
     if (!session) return;
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
+      : undefined;
     const authResult = await authorize({
       userId: session.userId,
       organizationHeader: session.activeOrganizationId,
       permission: 'transfer.create',
+      branchId,
     });
     if (!('access' in authResult)) {
       set.status = 403;
@@ -116,6 +155,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       const transfer = await TransferService.cancel(params.id, session.userId, session.activeOrganizationId!);
       return { success: true, data: transfer };
     } catch (e: unknown) {
+      logTransferError('cancel', { transferId: params.id, userId: session.userId, orgId: session.activeOrganizationId }, e);
       if (e instanceof TransferError) {
         set.status = e.status;
         return { success: false, error: { code: e.code, message: e.message } };
@@ -148,10 +188,14 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
   })
   .get('/:id', async ({ params, session, set }) => {
     if (!session) return;
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
+      : undefined;
     const authResult = await authorize({
       userId: session.userId,
       organizationHeader: session.activeOrganizationId,
       permission: 'transfer.read',
+      branchId,
     });
     if (!('access' in authResult)) {
       set.status = 403;

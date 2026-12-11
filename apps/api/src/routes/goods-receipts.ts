@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia';
 import { requireSession } from './auth.js';
-import { authorize, resolveWarehouseBranch } from '../auth/rbac.js';
+import { authorize, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
 import {
   createGoodsReceipt,
   postGoodsReceipt,
@@ -66,6 +66,14 @@ export const goodsReceiptRoutes = new Elysia({ prefix: '/api/v1/goods-receipts' 
       set.status = g.status;
       return g.body;
     }
+    const branchId = await resolveEntityBranch('goods_receipt', g.orgId, params.id);
+    if (branchId) {
+      const bg = await gate(request, 'receiving.read', branchId);
+      if (!bg.ok) {
+        set.status = bg.status;
+        return bg.body;
+      }
+    }
     const r = await getGoodsReceipt(g.orgId, params.id);
     if (!r.ok) {
       set.status = r.error.status;
@@ -118,6 +126,14 @@ export const goodsReceiptRoutes = new Elysia({ prefix: '/api/v1/goods-receipts' 
       set.status = g.status;
       return g.body;
     }
+    const branchId = await resolveEntityBranch('goods_receipt', g.orgId, params.id);
+    if (branchId) {
+      const bg = await gate(request, 'receiving.post', branchId);
+      if (!bg.ok) {
+        set.status = bg.status;
+        return bg.body;
+      }
+    }
     const rawKey = request.headers.get('idempotency-key')?.trim();
     if (rawKey && rawKey.length > 200) {
       set.status = 422;
@@ -135,6 +151,14 @@ export const goodsReceiptRoutes = new Elysia({ prefix: '/api/v1/goods-receipts' 
     if (!g.ok) {
       set.status = g.status;
       return g.body;
+    }
+    const branchId = await resolveEntityBranch('goods_receipt', g.orgId, params.id);
+    if (branchId) {
+      const bg = await gate(request, 'receiving.create', branchId);
+      if (!bg.ok) {
+        set.status = bg.status;
+        return bg.body;
+      }
     }
     const r = await cancelGoodsReceipt(g.orgId, g.userId, params.id);
     if (!r.ok) {

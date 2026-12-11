@@ -1,0 +1,284 @@
+import { and, eq } from 'drizzle-orm';
+import { closeDb, getDb, schema, seedRbac } from './index.js';
+
+const DEMO_PASSWORD = 'Password!123';
+
+const DEMO_USERS = [
+  { role: 'owner', email: 'owner@stockflow.local', displayName: 'Demo Owner' },
+  { role: 'admin', email: 'admin@stockflow.local', displayName: 'Demo Admin' },
+  { role: 'manager', email: 'manager@stockflow.local', displayName: 'Demo Manager' },
+  { role: 'staff', email: 'staff@stockflow.local', displayName: 'Demo Staff' },
+  { role: 'auditor', email: 'auditor@stockflow.local', displayName: 'Demo Auditor' },
+] as const;
+
+async function main() {
+  const db = getDb();
+  await seedRbac(db);
+
+  // 1. Demo organization
+  let [org] = await db
+    .select()
+    .from(schema.organizations)
+    .where(eq(schema.organizations.slug, 'stockflow-demo'))
+    .limit(1);
+  if (!org) {
+    [org] = await db
+      .insert(schema.organizations)
+      .values({ name: 'STOCKFLOW Demo Corp', slug: 'stockflow-demo', status: 'active' })
+      .returning();
+  }
+  const orgId = org!.id;
+
+  // 2. Demo branch & warehouse
+  let [branch] = await db
+    .select()
+    .from(schema.branches)
+    .where(and(eq(schema.branches.organizationId, orgId), eq(schema.branches.code, 'BKK-01')))
+    .limit(1);
+  if (!branch) {
+    [branch] = await db
+      .insert(schema.branches)
+      .values({ organizationId: orgId, name: 'Bangkok HQ', code: 'BKK-01' })
+      .returning();
+  }
+
+  let [wh] = await db
+    .select()
+    .from(schema.warehouses)
+    .where(and(eq(schema.warehouses.organizationId, orgId), eq(schema.warehouses.code, 'WH-BKK-01')))
+    .limit(1);
+  if (!wh) {
+    [wh] = await db
+      .insert(schema.warehouses)
+      .values({ organizationId: orgId, branchId: branch!.id, code: 'WH-BKK-01', name: 'Main Warehouse' })
+      .returning();
+  }
+
+  // 3. Demo users (one per role)
+  const passwordHash = await Bun.password.hash(DEMO_PASSWORD, {
+    algorithm: 'argon2id',
+    memoryCost: 65536,
+    timeCost: 3,
+  });
+
+  let ownerUserId = '';
+  for (const u of DEMO_USERS) {
+    let [user] = await db.select().from(schema.users).where(eq(schema.users.email, u.email)).limit(1);
+    if (!user) {
+      [user] = await db
+        .insert(schema.users)
+        .values({ email: u.email, passwordHash, displayName: u.displayName })
+        .returning();
+    }
+    if (u.role === 'owner') ownerUserId = user!.id;
+
+    let [membership] = await db
+      .select()
+      .from(schema.memberships)
+      .where(and(eq(schema.memberships.organizationId, orgId), eq(schema.memberships.userId, user!.id)))
+      .limit(1);
+    if (!membership) {
+      [membership] = await db
+        .insert(schema.memberships)
+        .values({ organizationId: orgId, userId: user!.id, status: 'active' })
+        .returning();
+    }
+
+    await db
+      .insert(schema.userBranchAccess)
+      .values({ membershipId: membership!.id, branchId: branch!.id })
+      .onConflictDoNothing();
+
+    const [roleRow] = await db.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.name, u.role)).limit(1);
+    if (roleRow) {
+      await db
+        .insert(schema.membershipRoles)
+        .values({ membershipId: membership!.id, roleId: roleRow.id })
+        .onConflictDoNothing();
+    }
+  }
+
+  // 4. Sample catalog & stock
+  let [unit] = await db
+    .select()
+    .from(schema.productUnits)
+    .where(and(eq(schema.productUnits.organizationId, orgId), eq(schema.productUnits.name, 'pcs')))
+    .limit(1);
+  if (!unit) {
+    [unit] = await db
+      .insert(schema.productUnits)
+      .values({ organizationId: orgId, name: 'pcs', dimension: 'unit' })
+      .returning();
+  }
+
+  const sampleProducts = [
+    { sku: 'DEMO-001', name: 'Wireless Barcode Scanner', qty: '25.000' },
+    { sku: 'DEMO-002', name: 'Thermal Label Printer', qty: '4.000' },
+    { sku: 'DEMO-003', name: 'Shipping Box (Medium)', qty: '120.000' },
+  ];
+
+  for (const p of sampleProducts) {
+    let [prod] = await db
+      .select()
+      .from(schema.products)
+      .where(and(eq(schema.products.organizationId, orgId), eq(schema.products.sku, p.sku)))
+      .limit(1);
+    if (!prod) {
+      [prod] = await db
+        .insert(schema.products)
+        .values({ organizationId: orgId, sku: p.sku, name: p.name, unitId: unit!.id })
+        .returning();
+
+      await db.insert(schema.stockBalances).values({
+        organizationId: orgId,
+        warehouseId: wh!.id,
+        productId: prod!.id,
+        quantity: p.qty,
+      });
+
+      await db.insert(schema.stockMovements).values({
+        organizationId: orgId,
+        warehouseId: wh!.id,
+        productId: prod!.id,
+        movementType: 'receive',
+        quantity: p.qty,
+        referenceType: 'demo_seed',
+        referenceId: crypto.randomUUID(),
+        createdBy: ownerUserId,
+      });
+    }
+  }
+
+  let [supplier] = await db
+    .select()
+    .from(schema.suppliers)
+    .where(and(eq(schema.suppliers.organizationId, orgId), eq(schema.suppliers.name, 'Acme Supply Co.')))
+    .limit(1);
+  if (!supplier) {
+    [supplier] = await db
+      .insert(schema.suppliers)
+      .values({ organizationId: orgId, name: 'Acme Supply Co.', email: 'sales@acme-demo.local', phone: '02-123-4567' })
+      .returning();
+  }
+
+  // 5. Sample Purchase Orders (PO) & Goods Receipts (GRN)
+  const [firstProd] = await db
+    .select()
+    .from(schema.products)
+    .where(and(eq(schema.products.organizationId, orgId), eq(schema.products.sku, 'DEMO-001')))
+    .limit(1);
+
+  if (firstProd && supplier) {
+    let [po1] = await db
+      .select()
+      .from(schema.purchaseOrders)
+      .where(and(eq(schema.purchaseOrders.organizationId, orgId), eq(schema.purchaseOrders.documentNo, 'PO-2026-00001')))
+      .limit(1);
+    if (!po1) {
+      [po1] = await db
+        .insert(schema.purchaseOrders)
+        .values({
+          organizationId: orgId,
+          warehouseId: wh!.id,
+          supplierId: supplier.id,
+          documentNo: 'PO-2026-00001',
+          status: 'partially_received',
+          expectedDate: new Date('2026-12-20'),
+          createdBy: ownerUserId,
+          approvedBy: ownerUserId,
+        })
+        .returning();
+
+      const [poi1] = await db
+        .insert(schema.purchaseOrderItems)
+        .values({
+          organizationId: orgId,
+          purchaseOrderId: po1!.id,
+          productId: firstProd.id,
+          quantity: '20.000',
+          receivedQuantity: '10.000',
+          unitCost: '1500.00',
+        })
+        .returning();
+
+      const [grn1] = await db
+        .insert(schema.goodsReceipts)
+        .values({
+          organizationId: orgId,
+          purchaseOrderId: po1!.id,
+          warehouseId: wh!.id,
+          documentNo: 'GRN-2026-000001',
+          status: 'posted',
+          receivedBy: ownerUserId,
+        })
+        .returning();
+
+      await db.insert(schema.goodsReceiptItems).values({
+        organizationId: orgId,
+        goodsReceiptId: grn1!.id,
+        purchaseOrderItemId: poi1!.id,
+        productId: firstProd.id,
+        quantity: '10.000',
+        damagedQuantity: '0.000',
+      });
+
+      const [grn2] = await db
+        .insert(schema.goodsReceipts)
+        .values({
+          organizationId: orgId,
+          purchaseOrderId: po1!.id,
+          warehouseId: wh!.id,
+          documentNo: 'GRN-2026-000002',
+          status: 'recorded',
+          receivedBy: ownerUserId,
+        })
+        .returning();
+
+      await db.insert(schema.goodsReceiptItems).values({
+        organizationId: orgId,
+        goodsReceiptId: grn2!.id,
+        purchaseOrderItemId: poi1!.id,
+        productId: firstProd.id,
+        quantity: '5.000',
+        damagedQuantity: '0.000',
+      });
+    }
+
+    const [po2] = await db
+      .select()
+      .from(schema.purchaseOrders)
+      .where(and(eq(schema.purchaseOrders.organizationId, orgId), eq(schema.purchaseOrders.documentNo, 'PO-2026-00002')))
+      .limit(1);
+    if (!po2) {
+      const [createdPo2] = await db
+        .insert(schema.purchaseOrders)
+        .values({
+          organizationId: orgId,
+          warehouseId: wh!.id,
+          supplierId: supplier.id,
+          documentNo: 'PO-2026-00002',
+          status: 'draft',
+          expectedDate: new Date('2026-12-25'),
+          createdBy: ownerUserId,
+        })
+        .returning();
+
+      await db.insert(schema.purchaseOrderItems).values({
+        organizationId: orgId,
+        purchaseOrderId: createdPo2!.id,
+        productId: firstProd.id,
+        quantity: '15.000',
+        receivedQuantity: '0.000',
+        unitCost: '1450.00',
+      });
+    }
+  }
+
+  console.log('Demo seed complete for organization: STOCKFLOW Demo Corp');
+  await closeDb();
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
