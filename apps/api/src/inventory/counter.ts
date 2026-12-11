@@ -7,7 +7,13 @@ export class CounterService {
    * Increments a document counter in a thread-safe manner.
    * Uses SELECT FOR UPDATE to prevent race conditions.
    */
-  static async increment(tx: Tx, organizationId: string, docType: string, year: number): Promise<string> {
+  static async increment(
+    tx: Tx,
+    organizationId: string,
+    docType: string,
+    year: number,
+    padLength = 5,
+  ): Promise<string> {
     const [counter] = await tx
       .select()
       .from(schema.documentCounters)
@@ -44,6 +50,6 @@ export class CounterService {
         );
     }
 
-    return `${docType}-${year}-${nextNumber.toString().padStart(5, '0')}`;
+    return `${docType}-${year}-${nextNumber.toString().padStart(padLength, '0')}`;
   }
 }
