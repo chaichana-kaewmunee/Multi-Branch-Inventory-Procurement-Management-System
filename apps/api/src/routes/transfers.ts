@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia';
 import { TransferError, TransferService } from '../inventory/transfer.js';
-import { authorize } from '../auth/rbac.js';
+import { authorize, resolveWarehouseBranch } from '../auth/rbac.js';
 import { requireSession } from '../routes/auth.js';
 import { eq, and } from 'drizzle-orm';
 
@@ -20,10 +20,14 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
   })
   .post('/', async ({ session, body, set }) => {
     if (!session) return;
+    const branchId = session.activeOrganizationId
+      ? await resolveWarehouseBranch(session.activeOrganizationId, body.sourceWarehouseId)
+      : undefined;
     const authResult = await authorize({
       userId: session.userId,
       organizationHeader: session.activeOrganizationId,
       permission: 'transfer.create',
+      branchId,
     });
     if (!('access' in authResult)) {
       set.status = 403;

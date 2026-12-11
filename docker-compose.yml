@@ -4,12 +4,12 @@ services:
     container_name: stockflow-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: stockflow
-      POSTGRES_PASSWORD: stockflow
-      POSTGRES_DB: stockflow
+      POSTGRES_USER: ${POSTGRES_USER:-stockflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-stockflow}
     ports:
-      # 15432 on host: native PostgreSQL instances already own 5432 and 5433
-      - "15432:5432"
+      # 15432 on host loopback only: native PostgreSQL instances already own 5432 and 5433
+      - "127.0.0.1:15432:5432"
     volumes:
       - stockflow-db-data:/var/lib/postgresql/data
     healthcheck:
@@ -28,7 +28,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://stockflow:stockflow@db:5432/stockflow
+      DATABASE_URL: postgresql://${POSTGRES_USER:-stockflow}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/${POSTGRES_DB:-stockflow}
       PORT: 3000
       NODE_ENV: production
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}

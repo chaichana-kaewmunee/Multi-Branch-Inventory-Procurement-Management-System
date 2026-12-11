@@ -2,7 +2,8 @@ import { and, count, desc, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-
 import { getDb, schema } from '@stockflow/database';
 
 export function escapeCsvCell(value: unknown): string {
-  const str = value === null || value === undefined ? '' : String(value);
+  const raw = value === null || value === undefined ? '' : String(value);
+  const str = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -113,8 +114,14 @@ export async function getInventoryValuation(
       quantity: schema.stockBalances.quantity,
     })
     .from(schema.stockBalances)
-    .innerJoin(schema.warehouses, eq(schema.stockBalances.warehouseId, schema.warehouses.id))
-    .innerJoin(schema.products, eq(schema.stockBalances.productId, schema.products.id))
+    .innerJoin(
+      schema.warehouses,
+      and(eq(schema.stockBalances.warehouseId, schema.warehouses.id), eq(schema.warehouses.organizationId, orgId)),
+    )
+    .innerJoin(
+      schema.products,
+      and(eq(schema.stockBalances.productId, schema.products.id), eq(schema.products.organizationId, orgId)),
+    )
     .where(and(...where))
     .orderBy(schema.warehouses.code, schema.products.sku)
     .limit(limit)
@@ -332,8 +339,14 @@ export async function getStockAgingReport(
       quantity: schema.stockBalances.quantity,
     })
     .from(schema.stockBalances)
-    .innerJoin(schema.warehouses, eq(schema.stockBalances.warehouseId, schema.warehouses.id))
-    .innerJoin(schema.products, eq(schema.stockBalances.productId, schema.products.id))
+    .innerJoin(
+      schema.warehouses,
+      and(eq(schema.stockBalances.warehouseId, schema.warehouses.id), eq(schema.warehouses.organizationId, orgId)),
+    )
+    .innerJoin(
+      schema.products,
+      and(eq(schema.stockBalances.productId, schema.products.id), eq(schema.products.organizationId, orgId)),
+    )
     .where(and(...where))
     .orderBy(schema.warehouses.code, schema.products.sku)
     .limit(limit)
@@ -410,8 +423,14 @@ export async function getLowStockReport(
       quantity: schema.stockBalances.quantity,
     })
     .from(schema.stockBalances)
-    .innerJoin(schema.warehouses, eq(schema.stockBalances.warehouseId, schema.warehouses.id))
-    .innerJoin(schema.products, eq(schema.stockBalances.productId, schema.products.id))
+    .innerJoin(
+      schema.warehouses,
+      and(eq(schema.stockBalances.warehouseId, schema.warehouses.id), eq(schema.warehouses.organizationId, orgId)),
+    )
+    .innerJoin(
+      schema.products,
+      and(eq(schema.stockBalances.productId, schema.products.id), eq(schema.products.organizationId, orgId)),
+    )
     .where(and(...where))
     .orderBy(schema.stockBalances.quantity, schema.products.sku)
     .limit(limit)

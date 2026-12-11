@@ -29,11 +29,13 @@ export async function loadAccess(userId: string, organizationId: string): Promis
   const [membership] = await db
     .select({ id: schema.memberships.id })
     .from(schema.memberships)
+    .innerJoin(schema.organizations, eq(schema.memberships.organizationId, schema.organizations.id))
     .where(
       and(
         eq(schema.memberships.userId, userId),
         eq(schema.memberships.organizationId, organizationId),
         eq(schema.memberships.status, 'active'),
+        eq(schema.organizations.status, 'active'),
       ),
     )
     .limit(1);
@@ -95,4 +97,16 @@ export async function authorize(input: {
     return { status: 403, code: 'FORBIDDEN', message: 'Branch out of scope' };
   }
   return { access };
+}
+
+/** Looks up the branchId of an org-scoped warehouse for branch-scope authorization. */
+export async function resolveWarehouseBranch(organizationId: string, warehouseId: string): Promise<string | undefined> {
+  if (!UUID.test(organizationId) || !UUID.test(warehouseId)) return undefined;
+  const db = getDb();
+  const [wh] = await db
+    .select({ branchId: schema.warehouses.branchId })
+    .from(schema.warehouses)
+    .where(and(eq(schema.warehouses.id, warehouseId), eq(schema.warehouses.organizationId, organizationId)))
+    .limit(1);
+  return wh?.branchId;
 }

@@ -399,8 +399,8 @@ export async function listStockCounts(
   query: { warehouseId?: string; status?: string; page?: number; limit?: number },
 ): Promise<Result<{ items: StockCountRow[]; total: number }>> {
   const db = getDb();
-  const page = query.page || 1;
-  const limit = query.limit || 20;
+  const page = Math.max(1, query.page || 1);
+  const limit = Math.min(100, Math.max(1, query.limit || 20));
   const offset = (page - 1) * limit;
 
   const where: SQL[] = [eq(schema.stockCounts.organizationId, orgId)];

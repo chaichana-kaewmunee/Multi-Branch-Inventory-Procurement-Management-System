@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia';
 import { requireSession } from './auth.js';
-import { authorize } from '../auth/rbac.js';
+import { authorize, resolveWarehouseBranch } from '../auth/rbac.js';
 import {
   cancelStockCount,
   createStockCount,
@@ -15,7 +15,7 @@ function errorBody(code: string, message: string) {
   return { success: false as const, error: { code, message } };
 }
 
-async function gate(request: Request, permission: string) {
+async function gate(request: Request, permission: string, branchId?: string) {
   const session = await requireSession(request, request.method);
   if ('status' in session) {
     return { ok: false as const, status: session.status, body: errorBody(session.code, session.message) };
@@ -24,6 +24,7 @@ async function gate(request: Request, permission: string) {
     userId: session.ctx.userId,
     organizationHeader: request.headers.get('x-active-organization'),
     permission,
+    branchId,
   });
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
@@ -81,6 +82,14 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       if (!g.ok) {
         set.status = g.status;
         return g.body;
+      }
+      const branchId = await resolveWarehouseBranch(g.orgId, body.warehouseId);
+      if (branchId) {
+        const bg = await gate(request, 'count.create', branchId);
+        if (!bg.ok) {
+          set.status = bg.status;
+          return bg.body;
+        }
       }
       const r = await createStockCount(g.orgId, g.userId, body);
       if (!r.ok) {

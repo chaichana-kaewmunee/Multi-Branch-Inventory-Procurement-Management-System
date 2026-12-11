@@ -52,8 +52,13 @@ export async function createGoodsReceipt(
 
     if (poItems.length === 0) return fail(400, 'VALIDATION_ERROR', 'PO has no items');
 
+    const seenPoItems = new Set<string>();
     const grItemsData = [];
     for (const item of input.items) {
+      if (seenPoItems.has(item.poItemId)) {
+        return fail(400, 'VALIDATION_ERROR', `Duplicate poItemId ${item.poItemId} in items`);
+      }
+      seenPoItems.add(item.poItemId);
       const poi = poItems.find(p => p.id === item.poItemId);
       if (!poi) return fail(404, 'NOT_FOUND', `PO item ${item.poItemId} not found or belongs to another org`);
       const recv = Number(item.receivedQuantity);
@@ -158,13 +163,16 @@ export async function postGoodsReceipt(
       .orderBy(schema.purchaseOrderItems.id)
       .for('update');
 
+    const totalsByPoi = new Map<string, number>();
     for (const grItem of grItems) {
       const poi = poItems.find(p => p.id === grItem.purchaseOrderItemId);
       if (!poi) return fail(404, 'NOT_FOUND', 'PO item not found');
-      
+      totalsByPoi.set(poi.id, (totalsByPoi.get(poi.id) ?? 0) + Number(grItem.quantity || '0'));
+    }
+
+    for (const [poiId, newTotal] of totalsByPoi.entries()) {
+      const poi = poItems.find(p => p.id === poiId)!;
       const currentReceived = Number(poi.receivedQuantity || '0');
-      // grItem.quantity already stores receivedQuantity + damagedQuantity (ODR-16 / BR-043)
-      const newTotal = Number(grItem.quantity || '0');
       const ordered = Number(poi.quantity);
 
       if (currentReceived + newTotal > ordered) {
@@ -188,10 +196,14 @@ export async function postGoodsReceipt(
           referenceId: grn.id,
           createdBy: userId,
         }, tx);
+      }
+    }
 
+    for (const [poiId, sumTotal] of totalsByPoi.entries()) {
+      if (sumTotal > 0) {
         await tx.update(schema.purchaseOrderItems)
-          .set({ receivedQuantity: sql`CAST(${poi.receivedQuantity || '0'} AS NUMERIC) + ${total}` })
-          .where(eq(schema.purchaseOrderItems.id, poi.id));
+          .set({ receivedQuantity: sql`CAST(COALESCE(${schema.purchaseOrderItems.receivedQuantity}, '0') AS NUMERIC) + ${sumTotal}` })
+          .where(eq(schema.purchaseOrderItems.id, poiId));
       }
     }
 
@@ -243,8 +255,8 @@ export async function listGoodsReceipts(
   query: { poId?: string; warehouseId?: string; page?: number; limit?: number },
 ): Promise<Result<{ items: GoodsReceiptRow[]; total: number }>> {
   const db = getDb();
-  const page = query.page || 1;
-  const limit = query.limit || 20;
+  const page = Math.max(1, query.page || 1);
+  const limit = Math.min(100, Math.max(1, query.limit || 20));
   const offset = (page - 1) * limit;
 
   const where: SQL[] = [];

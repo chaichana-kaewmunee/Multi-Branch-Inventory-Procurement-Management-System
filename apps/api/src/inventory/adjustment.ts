@@ -2,7 +2,7 @@ import { getDb, schema } from '@stockflow/database';
 import { eq, and } from 'drizzle-orm';
 import { CounterService } from './counter.js';
 import { AuditService } from './audit.js';
-import { lockActiveProduct } from './stock.js';
+import { postStockMovement } from './stock.js';
 
 const audit = new AuditService();
 
@@ -14,6 +14,13 @@ export class AdjustmentService {
   }) {
     const db = getDb();
     return await db.transaction(async (tx) => {
+      const [wh] = await tx
+        .select({ id: schema.warehouses.id })
+        .from(schema.warehouses)
+        .where(and(eq(schema.warehouses.id, data.warehouseId), eq(schema.warehouses.organizationId, organizationId)))
+        .limit(1);
+      if (!wh) throw new Error('Warehouse not found');
+
       const [adj] = await tx.insert(schema.inventoryAdjustments).values({
         organizationId,
         warehouseId: data.warehouseId,
@@ -51,51 +58,33 @@ export class AdjustmentService {
   static async post(id: string, userId: string, organizationId: string) {
     const db = getDb();
     return await db.transaction(async (tx) => {
-      const [adj] = await tx.select().from(schema.inventoryAdjustments).where(eq(schema.inventoryAdjustments.id, id)).limit(1);
+      const [adj] = await tx
+        .select()
+        .from(schema.inventoryAdjustments)
+        .where(and(eq(schema.inventoryAdjustments.id, id), eq(schema.inventoryAdjustments.organizationId, organizationId)))
+        .limit(1)
+        .for('update');
       if (!adj) throw new Error('Adjustment not found');
-      if (adj.organizationId !== organizationId) throw new Error('Adjustment not found');
       if (adj.status !== 'draft') throw new Error('Adjustment is already posted or cancelled');
 
       const items = await tx.select().from(schema.inventoryAdjustmentItems).where(eq(schema.inventoryAdjustmentItems.adjustmentId, id));
-      
+
       const docNo = await CounterService.increment(tx, organizationId, 'ADJ', new Date().getFullYear());
 
       for (const item of items) {
-        await lockActiveProduct(tx, organizationId, item.productId);
-
-        const balance = await tx.select().from(schema.stockBalances)
-          .where(and(eq(schema.stockBalances.warehouseId, adj.warehouseId), eq(schema.stockBalances.productId, item.productId)))
-          .limit(1);
-
-        const currentQty = parseFloat(balance[0]?.quantity || '0');
-        const change = parseFloat(item.quantityChange);
-        const newQty = currentQty + change;
-
-        if (newQty < 0) throw new Error(`Insufficient stock for product ${item.productId}`);
-
-        if (balance.length === 0) {
-          await tx.insert(schema.stockBalances).values({
+        await postStockMovement(
+          {
             organizationId,
             warehouseId: adj.warehouseId,
             productId: item.productId,
-            quantity: newQty.toFixed(3),
-          });
-        } else {
-          await tx.update(schema.stockBalances)
-            .set({ quantity: newQty.toFixed(3) })
-            .where(and(eq(schema.stockBalances.warehouseId, adj.warehouseId), eq(schema.stockBalances.productId, item.productId)));
-        }
-
-        await tx.insert(schema.stockMovements).values({
-          organizationId,
-          warehouseId: adj.warehouseId,
-          productId: item.productId,
-          quantity: item.quantityChange,
-          movementType: 'adjustment',
-          referenceType: 'inventory_adjustment',
-          referenceId: adj.id,
-          createdBy: userId,
-        });
+            delta: item.quantityChange,
+            movementType: 'adjustment',
+            referenceType: 'inventory_adjustment',
+            referenceId: adj.id,
+            createdBy: userId,
+          },
+          tx,
+        );
       }
 
       const [updatedAdj] = await tx.update(schema.inventoryAdjustments)

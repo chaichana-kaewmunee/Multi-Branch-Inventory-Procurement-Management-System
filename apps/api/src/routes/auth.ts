@@ -11,6 +11,18 @@ import { SESSION_COOKIE, clearSessionCookie, readCookie, sessionCookie } from '.
 import { createRateLimiter } from '../auth/rate-limit.js';
 
 const loginLimiter = createRateLimiter(10, 15 * 60 * 1000);
+const registerLimiter = createRateLimiter(5, 15 * 60 * 1000);
+
+function clientIp(request: Request): string {
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+  const xff = request.headers.get('x-forwarded-for');
+  if (xff) {
+    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1]!;
+  }
+  return 'local';
+}
 
 function fail(status: number, code: string, message: string) {
   return { status, body: { success: false as const, error: { code, message } } };
@@ -37,7 +49,12 @@ export async function requireSession(
 export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
   .post(
     '/register',
-    async ({ body, set }) => {
+    async ({ body, request, set }) => {
+      const ip = clientIp(request);
+      if (!registerLimiter.hit(`reg:${ip}`)) {
+        set.status = 429;
+        return { success: false, error: { code: 'RATE_LIMITED', message: 'Too many registration attempts' } };
+      }
       try {
         const { userId } = await registerUser(body);
         set.status = 201;
@@ -61,7 +78,7 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
   .post(
     '/login',
     async ({ body, request, set }) => {
-      const ip = request.headers.get('x-forwarded-for') ?? 'local';
+      const ip = clientIp(request);
       if (!loginLimiter.hit(`ip:${ip}`)) {
         set.status = 429;
         return { success: false, error: { code: 'RATE_LIMITED', message: 'Too many login attempts' } };
@@ -114,7 +131,13 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
       })
       .from(schema.memberships)
       .innerJoin(schema.organizations, eq(schema.memberships.organizationId, schema.organizations.id))
-      .where(and(eq(schema.memberships.userId, auth.ctx.userId), eq(schema.memberships.status, 'active')));
+      .where(
+        and(
+          eq(schema.memberships.userId, auth.ctx.userId),
+          eq(schema.memberships.status, 'active'),
+          eq(schema.organizations.status, 'active'),
+        ),
+      );
 
     return {
       success: true,

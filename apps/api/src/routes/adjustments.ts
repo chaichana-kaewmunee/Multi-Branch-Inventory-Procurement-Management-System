@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia';
-import { authorize } from '../auth/rbac.js';
+import { authorize, resolveWarehouseBranch } from '../auth/rbac.js';
 import { requireSession } from '../routes/auth.js';
 import { AdjustmentService } from '../inventory/adjustment.js';
 
@@ -21,10 +21,14 @@ export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
     if (!session) {
       return;
     }
+    const branchId = session.activeOrganizationId
+      ? await resolveWarehouseBranch(session.activeOrganizationId, body.warehouseId)
+      : undefined;
     const authResult = await authorize({
       userId: session.userId,
       organizationHeader: session.activeOrganizationId,
       permission: 'inventory.adjust.create',
+      branchId,
     });
 
     if (!('access' in authResult)) {
@@ -65,7 +69,7 @@ export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
     const authResult = await authorize({
       userId: session.userId,
       organizationHeader: session.activeOrganizationId,
-      permission: 'inventory.adjust.create',
+      permission: 'inventory.adjust.post',
     });
 
     if (!('access' in authResult)) {
