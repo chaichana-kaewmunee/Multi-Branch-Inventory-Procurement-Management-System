@@ -29,6 +29,34 @@
       "when": 1796999511035,
       "tag": "0003_clever_george_stacy",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797000622180,
+      "tag": "0004_green_ink",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797000700000,
+      "tag": "0005_ledger_lockdown",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797100000000,
+      "tag": "0007_stock_transfer_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0008_audit_org_nullable",
+      "breakpoints": true
     }
   ]
 }

@@ -266,12 +266,14 @@ export const inventoryAdjustments = pgTable('inventory_adjustments', {
   id: id(),
   organizationId: uuid('organization_id').notNull(),
   warehouseId: uuid('warehouse_id').notNull(),
-  status: varchar('status', { length: 20 }).notNull().default('draft'),
+  documentNo: varchar('document_no', { length: 50 }).notNull(),
+  status: varchar('status', { length: 20 }).notNull().default('draft'), // draft | submitted | approved | rejected | posted | cancelled
   reason: text('reason').notNull(),
   createdBy: uuid('created_by').notNull(),
   approvedBy: uuid('approved_by'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+  postedAt: timestamp('posted_at', { withTimezone: true }),
+}, (t) => [unique('inventory_adjustments_org_docno_uq').on(t.organizationId, t.documentNo)])
 
 export const inventoryAdjustmentItems = pgTable('inventory_adjustment_items', {
   id: id(),
@@ -280,7 +282,7 @@ export const inventoryAdjustmentItems = pgTable('inventory_adjustment_items', {
   productId: uuid('product_id').notNull(),
   quantityChange: numeric('quantity_change', { precision: 18, scale: 3 }).notNull(),
   reason: text('reason').notNull(),
-});
+}, (t) => [index('inventory_adjustment_items_adj_idx').on(t.adjustmentId)])
 
 export const stockCounts = pgTable('stock_counts', {
   id: id(),
@@ -381,7 +383,10 @@ export const stockTransfers = pgTable(
     documentNo: varchar('document_no', { length: 50 }).notNull(),
     status: varchar('status', { length: 20 }).notNull().default('draft'),
     createdBy: uuid('created_by').notNull(),
+    dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
+    receivedAt: timestamp('received_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique('stock_transfers_org_docno_uq').on(t.organizationId, t.documentNo)]
 );
@@ -392,6 +397,7 @@ export const stockTransferItems = pgTable('stock_transfer_items', {
   stockTransferId: uuid('stock_transfer_id').notNull(),
   productId: uuid('product_id').notNull(),
   quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  unitId: uuid('unit_id').notNull(),
 });
 
 export const stockTransferEvents = pgTable(
@@ -416,7 +422,8 @@ export const auditLogs = pgTable(
   'audit_logs',
   {
     id: id(),
-    organizationId: uuid('organization_id').notNull(),
+    // Nullable: auth events (login, logout, session revoke) may have no active org (BR-026).
+    organizationId: uuid('organization_id'),
     userId: uuid('user_id').notNull(),
     action: varchar('action', { length: 100 }).notNull(),
     entityType: varchar('entity_type', { length: 50 }).notNull(),
