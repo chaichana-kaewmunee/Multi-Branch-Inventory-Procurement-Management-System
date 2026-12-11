@@ -23,5 +23,8 @@
     "db:generate": "bun run --cwd database generate",
     "db:migrate": "bun run --cwd database migrate",
     "db:studio": "bun run --cwd database studio"
+  },
+  "devDependencies": {
+    "typescript": "5.9.2"
   }
 }

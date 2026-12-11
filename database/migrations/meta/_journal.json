@@ -15,6 +15,13 @@
       "when": 1796928160498,
       "tag": "0001_phase2_identity_lockout",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796998377006,
+      "tag": "0002_optimal_ricochet",
+      "breakpoints": true
     }
   ]
 }

@@ -43,10 +43,22 @@ features until it passes (proposal §11).
       Verified: `@node-rs/argon2` Argon2id (memoryCost 65536, timeCost 3); `tests/integration/auth.test.ts` lockout test; curl → 429 `RATE_LIMITED`.
 - [x] CSRF enforced (SEC-18); cookies have all flags (SEC-17).
       Verified: CSRF 403 on missing/wrong header (`auth-routes.test.ts`, curl). Dev: `HttpOnly; SameSite=Strict; Path=/; Max-Age=43200` without `Secure` (curl). Production (`NODE_ENV=production`, server on port 3000): `POST /api/v1/auth/login` → 200 with `Set-Cookie: sf_session=…; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200; Secure`. Unit: `tests/unit/auth-http.test.ts` (5/5).
-- [ ] RBAC + branch scope enforced server-side (SEC-06…11).
-- [ ] All SEC-01…SEC-23 tests exist and pass.
-- [ ] Audit log records every mutation in-transaction.
-- **Evidence:** security suite output; manual red-team pass notes.
+- [ ] RBAC enforced server-side on a real mutation route: `requirePermission`, auditor read-only (SEC-10), mid-session role removal takes effect on next request (SEC-11).
+      Partial: SEC-10 and SEC-11 pass over HTTP (`tests/integration/rbac-http.test.ts`, 5/5) on the test-only probe `POST /api/v1/_probe/adjust`, which is NOT mounted in `server.ts`. No production mutation route uses `authorize()` yet. Decision: keep the probe test-only and close SEC-10/11 on the first real Phase 3 mutation route (not a placeholder route added to `server.ts`).
+- [x] Active organization comes from the server-side membership, not a client header; forged `X-Active-Organization` → 403 (SEC-05).
+      Verified: `tests/integration/rbac-http.test.ts` — forged org returns 403 with message "No active membership in this organization", while the same session with its own org returns 200 (positive control). Helper level: `rbac.test.ts` (6/6).
+- [x] Oversized payload rejected with 413/422 (SEC-21).
+      Verified: `tests/integration/rbac-http.test.ts` — a 1 MB `branchId` returns 422 from the schema (`maxLength: 36`) before the handler runs.
+- [ ] Audit helper writes an `audit_logs` row in the same transaction as the mutation (BR-026, R1).
+- **Evidence:** `auth-routes`/`rbac` integration test output; curl runs for SEC-05/10/11/21.
+
+**Moved out of Gate 2 (need tables from later phases; tested there):**
+- SEC-01…04 (tenant isolation on products/suppliers) → Gate 3 and Gate 4.
+- SEC-06…07 (branch scope on balances and transfers) → Gate 3 and Gate 5.
+- SEC-08…09 (approval permission and self-approval on PO) → Gate 4.
+- SEC-12…15 (idempotent posting, cancel rules, ledger privileges) → Gate 3, Gate 4, Gate 5.
+- SEC-22…23 (SQL-injection strings and invalid quantities) → Gate 3 (first quantity endpoint).
+- Gate 7 keeps the full SEC-01…23 suite as the release check.
 
 ## Gate 3 — Inventory Core
 - [ ] Product/warehouse/branch/category/unit CRUD with per-org SKU uniqueness.

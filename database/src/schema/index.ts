@@ -61,6 +61,7 @@ export const memberships = pgTable(
     id: id(),
     organizationId: uuid('organization_id').notNull(),
     userId: uuid('user_id').notNull(),
+    status: varchar('status', { length: 20 }).notNull().default('active'),
     isDefault: boolean('is_default').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -75,6 +76,7 @@ export const sessions = pgTable(
   {
     id: id(),
     userId: uuid('user_id').notNull(),
+    activeOrganizationId: uuid('active_organization_id'),
     tokenHash: text('token_hash').notNull(),
     csrfToken: text('csrf_token').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -85,11 +87,17 @@ export const sessions = pgTable(
   (t) => [unique('sessions_token_uq').on(t.tokenHash), index('sessions_user_idx').on(t.userId)]
 );
 
-export const roles = pgTable('roles', {
-  id: id(),
-  name: varchar('name', { length: 50 }).notNull().unique(),
-  description: text('description').notNull(),
-});
+export const roles = pgTable(
+  'roles',
+  {
+    id: id(),
+    /** NULL = system-seeded role shared by all organizations. */
+    organizationId: uuid('organization_id'),
+    name: varchar('name', { length: 50 }).notNull(),
+    description: text('description').notNull(),
+  },
+  (t) => [unique('roles_org_name_uq').on(t.organizationId, t.name).nullsNotDistinct()]
+);
 
 export const permissions = pgTable('permissions', {
   id: id(),
