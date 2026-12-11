@@ -64,12 +64,12 @@ For each ODR, reply with the number and either **accept the default**,
 - **Question:** Single-step or configurable multi-step approvals?
 - **Default:** Single-step (submit → approve) in V1; state machine designed so
   a steps table can be added later without schema breakage.
-- **Status:** PROPOSED
+- **Status:** ACCEPTED (confirmed by owner during Gate 4)
 
 ## ODR-09 — Self-approval
 - **Question:** May a document creator approve their own document?
 - **Default:** No, for all documents requiring approval.
-- **Status:** PROPOSED
+- **Status:** ACCEPTED (confirmed by owner during Gate 4; enforced with 409 SELF_APPROVAL_BLOCKED)
 
 ## ODR-10 — In-transit inventory
 - **Question:** How is dispatched-but-not-received stock represented?

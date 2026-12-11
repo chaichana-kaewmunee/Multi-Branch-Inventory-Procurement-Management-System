@@ -1,12 +1,18 @@
 /**
- * Purchase order routes (Gate 4): POST /api/v1/purchase-orders (create only, phase 2).
+ * Purchase order routes (Gate 4): create, list, get and lifecycle transitions.
  * Thin handler: session + CSRF, authorize() for org and permission, then the service.
- * The body takes expectedDate only; order date is created_at (no order_date column yet).
+ * The create body takes expectedDate only; order date is created_at (no order_date column yet).
+ * PATCH (draft update) and Idempotency-Key support are out of scope for this round.
  */
 import { Elysia, t } from 'elysia';
 import { authorize } from '../auth/rbac.js';
 import { requireSession } from './auth.js';
-import { createPurchaseOrder } from '../procurement/purchase-order-service.js';
+import {
+  createPurchaseOrder,
+  getPurchaseOrder,
+  listPurchaseOrders,
+  transitionPurchaseOrder,
+} from '../procurement/purchase-order-service.js';
 
 type ErrorBody = { success: false; error: { code: string; message: string } };
 
@@ -33,34 +39,154 @@ async function gate(request: Request, permission: string) {
 
 const uuid = t.String({ format: 'uuid' });
 
-export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' }).post(
-  '/purchase-orders',
-  async ({ body, request, set }) => {
-    const g = await gate(request, 'purchase.create');
-    if (!g.ok) {
-      set.status = g.status;
-      return g.body;
-    }
-    const r = await createPurchaseOrder(g.orgId, g.userId, body);
-    if (!r.ok) {
-      set.status = r.error.status;
-      return errorBody(r.error.code, r.error.message);
-    }
-    set.status = 201;
-    return { success: true, data: r.value };
-  },
-  {
-    body: t.Object({
-      supplierId: uuid,
-      warehouseId: uuid,
-      expectedDate: t.Optional(t.String({ format: 'date' })),
-      items: t.Array(
-        t.Object({
-          productId: uuid,
-          orderedQuantity: t.Number({ exclusiveMinimum: 0 }),
-          unitCost: t.Number({ minimum: 0 }),
-        }),
-      ),
-    }),
-  },
-);
+const statusQuery = t.Optional(t.Union([t.Literal('draft'), t.Literal('submitted'), t.Literal('approved'), t.Literal('partially_received'), t.Literal('fully_received'), t.Literal('closed'), t.Literal('cancelled'), t.Literal('rejected')]));
+
+export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
+  .post(
+    '/purchase-orders',
+    async ({ body, request, set }) => {
+      const g = await gate(request, 'purchase.create');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await createPurchaseOrder(g.orgId, g.userId, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      set.status = 201;
+      return { success: true, data: r.value };
+    },
+    {
+      body: t.Object({
+        supplierId: uuid,
+        warehouseId: uuid,
+        expectedDate: t.Optional(t.String({ format: 'date' })),
+        items: t.Array(
+          t.Object({
+            productId: uuid,
+            orderedQuantity: t.Number({ exclusiveMinimum: 0 }),
+            unitCost: t.Number({ minimum: 0 }),
+          }),
+        ),
+      }),
+    },
+  )
+  .get(
+    '/purchase-orders',
+    async ({ query, request, set }) => {
+      const g = await gate(request, 'purchase.read');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await listPurchaseOrders(g.orgId, {
+        status: query.status,
+        supplierId: query.supplierId,
+        page: query.page,
+        limit: query.limit,
+      });
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    {
+      query: t.Object({
+        status: statusQuery,
+        supplierId: t.Optional(uuid),
+        page: t.Optional(t.Number({ minimum: 1 })),
+        limit: t.Optional(t.Number({ minimum: 1, maximum: 100 })),
+      }),
+    },
+  )
+  .get(
+    '/purchase-orders/:id',
+    async ({ params, request, set }) => {
+      const g = await gate(request, 'purchase.read');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await getPurchaseOrder(g.orgId, params.id);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    { params: t.Object({ id: uuid }) },
+  )
+  .post(
+    '/purchase-orders/:id/submit',
+    async ({ params, request, set }) => {
+      const g = await gate(request, 'purchase.create');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'submit');
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    { params: t.Object({ id: uuid }) },
+  )
+  .post(
+    '/purchase-orders/:id/approve',
+    async ({ params, request, set }) => {
+      const g = await gate(request, 'purchase.approve');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'approve');
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    { params: t.Object({ id: uuid }) },
+  )
+  .post(
+    '/purchase-orders/:id/reject',
+    async ({ body, params, request, set }) => {
+      const g = await gate(request, 'purchase.approve');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'reject', { reason: body.reason });
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    {
+      params: t.Object({ id: uuid }),
+      body: t.Object({ reason: t.String({ minLength: 1, maxLength: 500 }) }),
+    },
+  )
+  .post(
+    '/purchase-orders/:id/cancel',
+    async ({ params, request, set }) => {
+      const g = await gate(request, 'purchase.update');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'cancel');
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    { params: t.Object({ id: uuid }) },
+  );
