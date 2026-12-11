@@ -37,9 +37,12 @@ features until it passes (proposal §11).
 - **Evidence:** CI run 48617784888 (success), commit c91e37c, browser check above, `/health` 200 after rebuild.
 
 ## Gate 2 — Identity & Security
-- [ ] Register/login/logout/session-list/revocation work per 08-SECURITY.md §3.
-- [ ] Argon2id hashing + lockout enforced (SEC-16).
-- [ ] CSRF enforced (SEC-18); cookies have all flags (SEC-17).
+- [x] Register/login/logout/session-list/revocation work per 08-SECURITY.md §3.
+      Verified: `tests/integration/auth-routes.test.ts` (6/6) and curl runs against `bun src/server.ts` on port 3000.
+- [x] Argon2id hashing + lockout enforced (SEC-16).
+      Verified: `@node-rs/argon2` Argon2id (memoryCost 65536, timeCost 3); `tests/integration/auth.test.ts` lockout test; curl → 429 `RATE_LIMITED`.
+- [x] CSRF enforced (SEC-18); cookies have all flags (SEC-17).
+      Verified: CSRF 403 on missing/wrong header (`auth-routes.test.ts`, curl). Dev: `HttpOnly; SameSite=Strict; Path=/; Max-Age=43200` without `Secure` (curl). Production (`NODE_ENV=production`, server on port 3000): `POST /api/v1/auth/login` → 200 with `Set-Cookie: sf_session=…; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200; Secure`. Unit: `tests/unit/auth-http.test.ts` (5/5).
 - [ ] RBAC + branch scope enforced server-side (SEC-06…11).
 - [ ] All SEC-01…SEC-23 tests exist and pass.
 - [ ] Audit log records every mutation in-transaction.

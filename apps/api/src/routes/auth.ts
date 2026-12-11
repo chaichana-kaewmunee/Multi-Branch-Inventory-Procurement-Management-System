@@ -1,0 +1,139 @@
+/**
+ * Auth routes: register, login, logout, current user, and session management.
+ * Mounted under /api/v1/auth. Thin handlers; all rules live in auth/service.ts.
+ */
+import { Elysia, t } from 'elysia';
+import { AuthError, createSession, login, registerUser, resolveSession, revokeSession, listSessions } from '../auth/service.js';
+import type { SessionContext } from '../auth/service.js';
+import { SESSION_COOKIE, clearSessionCookie, readCookie, sessionCookie } from '../auth/http.js';
+import { createRateLimiter } from '../auth/rate-limit.js';
+
+const loginLimiter = createRateLimiter(10, 15 * 60 * 1000);
+
+function fail(status: number, code: string, message: string) {
+  return { status, body: { success: false as const, error: { code, message } } };
+}
+
+/** Resolves the session from the cookie and checks the CSRF header for unsafe methods. */
+export async function requireSession(
+  request: Request,
+  method: string,
+): Promise<{ ctx: SessionContext } | { status: number; code: string; message: string }> {
+  const token = readCookie(request.headers.get('cookie'), SESSION_COOKIE);
+  if (!token) return { status: 401, code: 'UNAUTHORIZED', message: 'Authentication required' };
+
+  const ctx = await resolveSession(token);
+  if (!ctx) return { status: 401, code: 'UNAUTHORIZED', message: 'Authentication required' };
+
+  const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+  if (unsafe && request.headers.get('x-csrf-token') !== ctx.csrfToken) {
+    return { status: 403, code: 'FORBIDDEN', message: 'CSRF token missing or invalid' };
+  }
+  return { ctx };
+}
+
+export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
+  .post(
+    '/register',
+    async ({ body, set }) => {
+      try {
+        const { userId } = await registerUser(body);
+        set.status = 201;
+        return { success: true, data: { userId } };
+      } catch (err) {
+        if (err instanceof AuthError) {
+          set.status = err.status;
+          return { success: false, error: { code: err.code, message: err.message } };
+        }
+        throw err;
+      }
+    },
+    {
+      body: t.Object({
+        email: t.String({ format: 'email', maxLength: 255 }),
+        password: t.String({ minLength: 12, maxLength: 128 }),
+        displayName: t.String({ minLength: 1, maxLength: 200 }),
+      }),
+    },
+  )
+  .post(
+    '/login',
+    async ({ body, request, set }) => {
+      const ip = request.headers.get('x-forwarded-for') ?? 'local';
+      if (!loginLimiter.hit(`ip:${ip}`)) {
+        set.status = 429;
+        return { success: false, error: { code: 'RATE_LIMITED', message: 'Too many login attempts' } };
+      }
+      try {
+        const issued = await login(body);
+        set.headers['set-cookie'] = sessionCookie(issued.token);
+        return {
+          success: true,
+          data: { csrfToken: issued.csrfToken, expiresAt: issued.expiresAt },
+        };
+      } catch (err) {
+        if (err instanceof AuthError) {
+          set.status = err.status;
+          return { success: false, error: { code: err.code, message: err.message } };
+        }
+        throw err;
+      }
+    },
+    {
+      body: t.Object({
+        email: t.String({ maxLength: 255 }),
+        password: t.String({ maxLength: 128 }),
+      }),
+    },
+  )
+  .post('/logout', async ({ request, set }) => {
+    const auth = await requireSession(request, request.method);
+    if ('status' in auth) {
+      set.status = auth.status;
+      set.headers['set-cookie'] = clearSessionCookie();
+      return { success: false, error: { code: auth.code, message: auth.message } };
+    }
+    await revokeSession(auth.ctx.sessionId, auth.ctx.userId);
+    set.headers['set-cookie'] = clearSessionCookie();
+    return { success: true, data: { loggedOut: true } };
+  })
+  .get('/me', async ({ request, set }) => {
+    const auth = await requireSession(request, request.method);
+    if ('status' in auth) {
+      set.status = auth.status;
+      return { success: false, error: { code: auth.code, message: auth.message } };
+    }
+    return {
+      success: true,
+      data: {
+        userId: auth.ctx.userId,
+        email: auth.ctx.email,
+        displayName: auth.ctx.displayName,
+        csrfToken: auth.ctx.csrfToken,
+      },
+    };
+  })
+  .get('/sessions', async ({ request, set }) => {
+    const auth = await requireSession(request, request.method);
+    if ('status' in auth) {
+      set.status = auth.status;
+      return { success: false, error: { code: auth.code, message: auth.message } };
+    }
+    const rows = await listSessions(auth.ctx.userId);
+    return { success: true, data: rows };
+  })
+  .delete('/sessions/:id', async ({ params, request, set }) => {
+    const auth = await requireSession(request, request.method);
+    if ('status' in auth) {
+      set.status = auth.status;
+      return { success: false, error: { code: auth.code, message: auth.message } };
+    }
+    const revoked = await revokeSession(params.id, auth.ctx.userId);
+    if (!revoked) {
+      set.status = 404;
+      return { success: false, error: { code: 'NOT_FOUND', message: 'Session not found' } };
+    }
+    return { success: true, data: { revoked: true } };
+  });
+
+export { createSession, fail };

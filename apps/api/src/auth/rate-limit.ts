@@ -1,0 +1,29 @@
+/**
+ * Fixed-window in-memory rate limiter. Single-instance only (accepted for V1,
+ * see docs/08-SECURITY.md §9). Keys are arbitrary strings, e.g. `ip:1.2.3.4`.
+ */
+export type RateLimiter = {
+  /** Returns true if the hit is allowed, false if the window limit is exceeded. */
+  hit(key: string): boolean;
+  reset(key: string): void;
+};
+
+export function createRateLimiter(limit: number, windowMs: number, now = () => Date.now()): RateLimiter {
+  const windows = new Map<string, { start: number; count: number }>();
+
+  return {
+    hit(key) {
+      const current = now();
+      const entry = windows.get(key);
+      if (!entry || current - entry.start >= windowMs) {
+        windows.set(key, { start: current, count: 1 });
+        return true;
+      }
+      entry.count += 1;
+      return entry.count <= limit;
+    },
+    reset(key) {
+      windows.delete(key);
+    },
+  };
+}

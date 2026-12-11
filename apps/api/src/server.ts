@@ -2,11 +2,18 @@ import { Elysia } from 'elysia';
 import { getDb, closeDb } from '@stockflow/database';
 import { env } from './env.js';
 import { healthRoutes } from './routes/health.js';
+import { authRoutes } from './routes/auth.js';
+import { AuthError } from './auth/service.js';
 
 const app = new Elysia()
   .use(healthRoutes)
+  .use(authRoutes)
   .get('/api/v1', () => ({ success: true, data: { service: 'stockflow-api', version: 'v1' } }))
   .onError(({ code, error, set }) => {
+    if (error instanceof AuthError) {
+      set.status = error.status;
+      return { success: false, error: { code: error.code, message: error.message } };
+    }
     console.error('[api] unhandled error:', code, error);
     set.status = 500;
     return {

@@ -11,6 +11,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
     "@stockflow/contracts": "workspace:*",
     "@stockflow/database": "workspace:*",
     "@stockflow/shared": "workspace:*",

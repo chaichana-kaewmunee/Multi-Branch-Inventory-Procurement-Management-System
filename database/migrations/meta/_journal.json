@@ -8,6 +8,13 @@
       "when": 1796924291132,
       "tag": "0000_minor_carnage",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796928160498,
+      "tag": "0001_phase2_identity_lockout",
+      "breakpoints": true
     }
   ]
 }
