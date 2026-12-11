@@ -5,6 +5,9 @@
  */
 import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
+import { AuditService } from '../inventory/audit.js';
+
+const audit = new AuditService();
 
 export type CatalogError = { status: number; code: string; message: string };
 export type Result<T> = { ok: true; value: T } | { ok: false; error: CatalogError };
@@ -42,16 +45,6 @@ async function categoryInOrg(orgId: string, categoryId: string): Promise<boolean
     )
     .limit(1);
   return row !== undefined;
-}
-
-async function stockTotal(
-  where: ReturnType<typeof and>,
-): Promise<number> {
-  const [row] = await getDb()
-    .select({ total: sql<string>`coalesce(sum(${schema.stockBalances.quantity}), 0)::text` })
-    .from(schema.stockBalances)
-    .where(where);
-  return Number(row?.total ?? 0);
 }
 
 /* ---------------------------- products ---------------------------- */
@@ -92,6 +85,7 @@ export async function getProduct(orgId: string, id: string): Promise<ProductRow 
 
 export async function createProduct(
   orgId: string,
+  userId: string,
   input: { sku: string; name: string; categoryId?: string; unitId: string },
 ): Promise<Result<ProductRow>> {
   const db = getDb();
@@ -111,17 +105,32 @@ export async function createProduct(
   }
 
   try {
-    const [row] = await db
-      .insert(schema.products)
-      .values({
-        organizationId: orgId,
-        sku: input.sku.trim(),
-        name: input.name.trim(),
-        unitId: input.unitId,
-        categoryId: input.categoryId ?? null,
-      })
-      .returning();
-    return ok(row!);
+    return ok(
+      await db.transaction(async (tx) => {
+        const [row] = await tx
+          .insert(schema.products)
+          .values({
+            organizationId: orgId,
+            sku: input.sku.trim(),
+            name: input.name.trim(),
+            unitId: input.unitId,
+            categoryId: input.categoryId ?? null,
+          })
+          .returning();
+        await audit.log(
+          {
+            organizationId: orgId,
+            userId,
+            action: 'PRODUCT_CREATED',
+            entityType: 'product',
+            entityId: row!.id,
+            metadata: { sku: row!.sku },
+          },
+          tx,
+        );
+        return row!;
+      }),
+    );
   } catch (err) {
     if (isUniqueViolation(err)) return fail(409, 'DUPLICATE_SKU', 'SKU already exists');
     throw err;
@@ -130,6 +139,7 @@ export async function createProduct(
 
 export async function updateProduct(
   orgId: string,
+  userId: string,
   id: string,
   patch: { name?: string; categoryId?: string },
 ): Promise<Result<ProductRow>> {
@@ -146,32 +156,76 @@ export async function updateProduct(
     return current ? ok(current) : fail(404, 'NOT_FOUND', 'Product not found');
   }
 
-  const [row] = await getDb()
-    .update(schema.products)
-    .set(sets)
-    .where(and(eq(schema.products.organizationId, orgId), eq(schema.products.id, id)))
-    .returning();
+  const row = await getDb().transaction(async (tx) => {
+    const [updated] = await tx
+      .update(schema.products)
+      .set(sets)
+      .where(and(eq(schema.products.organizationId, orgId), eq(schema.products.id, id)))
+      .returning();
+    if (updated) {
+      await audit.log(
+        {
+          organizationId: orgId,
+          userId,
+          action: 'PRODUCT_UPDATED',
+          entityType: 'product',
+          entityId: id,
+          metadata: { fields: Object.keys(sets) },
+        },
+        tx,
+      );
+    }
+    return updated;
+  });
   return row ? ok(row) : fail(404, 'NOT_FOUND', 'Product not found');
 }
 
-/** Soft-deactivate (ODR-20). Refused while the product holds any stock. */
-export async function deactivateProduct(orgId: string, id: string): Promise<Result<ProductRow>> {
-  const current = await getProduct(orgId, id);
-  if (!current) return fail(404, 'NOT_FOUND', 'Product not found');
+/**
+ * Soft-deactivate (ODR-20). Refused while the product holds any stock.
+ * The stock check and the status update run in one transaction. The product row lock only
+ * serializes concurrent deactivate calls; it does not stop a concurrent stock posting.
+ */
+export async function deactivateProduct(
+  orgId: string,
+  userId: string,
+  id: string,
+): Promise<Result<ProductRow>> {
+  return getDb().transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(schema.products)
+      .where(and(eq(schema.products.organizationId, orgId), eq(schema.products.id, id)))
+      .limit(1)
+      .for('update');
+    if (!current) return fail(404, 'NOT_FOUND', 'Product not found');
 
-  const held = await stockTotal(
-    and(eq(schema.stockBalances.organizationId, orgId), eq(schema.stockBalances.productId, id)),
-  );
-  if (held > 0) {
-    return fail(409, 'CONFLICT', 'Product has stock and cannot be deactivated');
-  }
+    const [held] = await tx
+      .select({ total: sql<string>`coalesce(sum(${schema.stockBalances.quantity}), 0)::text` })
+      .from(schema.stockBalances)
+      .where(
+        and(eq(schema.stockBalances.organizationId, orgId), eq(schema.stockBalances.productId, id)),
+      );
+    if (Number(held?.total ?? 0) > 0) {
+      return fail(409, 'CONFLICT', 'Product has stock and cannot be deactivated');
+    }
 
-  const [row] = await getDb()
-    .update(schema.products)
-    .set({ status: 'inactive' })
-    .where(and(eq(schema.products.organizationId, orgId), eq(schema.products.id, id)))
-    .returning();
-  return ok(row!);
+    const [row] = await tx
+      .update(schema.products)
+      .set({ status: 'inactive' })
+      .where(and(eq(schema.products.organizationId, orgId), eq(schema.products.id, id)))
+      .returning();
+    await audit.log(
+      {
+        organizationId: orgId,
+        userId,
+        action: 'PRODUCT_DEACTIVATED',
+        entityType: 'product',
+        entityId: id,
+      },
+      tx,
+    );
+    return ok(row!);
+  });
 }
 
 /* ---------------------------- warehouses ---------------------------- */
@@ -195,6 +249,7 @@ export async function getWarehouse(orgId: string, id: string): Promise<Warehouse
 
 export async function createWarehouse(
   orgId: string,
+  userId: string,
   input: { branchId: string; code: string; name: string },
 ): Promise<Result<WarehouseRow>> {
   const db = getDb();
@@ -206,16 +261,31 @@ export async function createWarehouse(
   if (!branch) return fail(422, 'VALIDATION_ERROR', 'Branch not found in organization');
 
   try {
-    const [row] = await db
-      .insert(schema.warehouses)
-      .values({
-        organizationId: orgId,
-        branchId: input.branchId,
-        code: input.code.trim(),
-        name: input.name.trim(),
-      })
-      .returning();
-    return ok(row!);
+    return ok(
+      await db.transaction(async (tx) => {
+        const [row] = await tx
+          .insert(schema.warehouses)
+          .values({
+            organizationId: orgId,
+            branchId: input.branchId,
+            code: input.code.trim(),
+            name: input.name.trim(),
+          })
+          .returning();
+        await audit.log(
+          {
+            organizationId: orgId,
+            userId,
+            action: 'WAREHOUSE_CREATED',
+            entityType: 'warehouse',
+            entityId: row!.id,
+            metadata: { code: row!.code },
+          },
+          tx,
+        );
+        return row!;
+      }),
+    );
   } catch (err) {
     if (isUniqueViolation(err)) return fail(409, 'CONFLICT', 'Warehouse code already exists');
     throw err;
@@ -223,21 +293,45 @@ export async function createWarehouse(
 }
 
 /** Deactivate a warehouse. Refused while it holds any stock. */
-export async function deactivateWarehouse(orgId: string, id: string): Promise<Result<WarehouseRow>> {
-  const current = await getWarehouse(orgId, id);
-  if (!current) return fail(404, 'NOT_FOUND', 'Warehouse not found');
+export async function deactivateWarehouse(
+  orgId: string,
+  userId: string,
+  id: string,
+): Promise<Result<WarehouseRow>> {
+  return getDb().transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(schema.warehouses)
+      .where(and(eq(schema.warehouses.organizationId, orgId), eq(schema.warehouses.id, id)))
+      .limit(1)
+      .for('update');
+    if (!current) return fail(404, 'NOT_FOUND', 'Warehouse not found');
 
-  const held = await stockTotal(
-    and(eq(schema.stockBalances.organizationId, orgId), eq(schema.stockBalances.warehouseId, id)),
-  );
-  if (held > 0) {
-    return fail(409, 'CONFLICT', 'Warehouse holds stock and cannot be deactivated');
-  }
+    const [held] = await tx
+      .select({ total: sql<string>`coalesce(sum(${schema.stockBalances.quantity}), 0)::text` })
+      .from(schema.stockBalances)
+      .where(
+        and(eq(schema.stockBalances.organizationId, orgId), eq(schema.stockBalances.warehouseId, id)),
+      );
+    if (Number(held?.total ?? 0) > 0) {
+      return fail(409, 'CONFLICT', 'Warehouse holds stock and cannot be deactivated');
+    }
 
-  const [row] = await getDb()
-    .update(schema.warehouses)
-    .set({ isActive: false })
-    .where(and(eq(schema.warehouses.organizationId, orgId), eq(schema.warehouses.id, id)))
-    .returning();
-  return ok(row!);
+    const [row] = await tx
+      .update(schema.warehouses)
+      .set({ isActive: false })
+      .where(and(eq(schema.warehouses.organizationId, orgId), eq(schema.warehouses.id, id)))
+      .returning();
+    await audit.log(
+      {
+        organizationId: orgId,
+        userId,
+        action: 'WAREHOUSE_DEACTIVATED',
+        entityType: 'warehouse',
+        entityId: id,
+      },
+      tx,
+    );
+    return ok(row!);
+  });
 }

@@ -198,14 +198,17 @@ describe('stock concurrency', () => {
     const p = await newProduct('odr06');
     await seed(p, '3');
 
+    // The API role has no UPDATE/DELETE grant (SEC-15, migration 0005), so Postgres
+    // rejects with 42501 before the append-only trigger runs. Either guard is fine.
+    const blocked = /append-only|permission denied/;
     await expect(
       db
         .update(schema.stockMovements)
         .set({ quantity: '999' })
         .where(eq(schema.stockMovements.productId, p)),
-    ).rejects.toSatisfy((err: unknown) => causeChainHas(err, /append-only/));
+    ).rejects.toSatisfy((err: unknown) => causeChainHas(err, blocked));
     await expect(
       db.delete(schema.stockMovements).where(eq(schema.stockMovements.productId, p)),
-    ).rejects.toSatisfy((err: unknown) => causeChainHas(err, /append-only/));
+    ).rejects.toSatisfy((err: unknown) => causeChainHas(err, blocked));
   });
 });

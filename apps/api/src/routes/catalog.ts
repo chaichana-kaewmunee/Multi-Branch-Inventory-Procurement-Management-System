@@ -29,7 +29,7 @@ async function gate(request: Request, permission: string, branchId?: string) {
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
   }
-  return { ok: true as const, orgId: result.access.organizationId };
+  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId };
 }
 
 const uuid = t.String({ format: 'uuid' });
@@ -66,7 +66,7 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
         set.status = g.status;
         return g.body;
       }
-      const r = await catalog.createProduct(g.orgId, body);
+      const r = await catalog.createProduct(g.orgId, g.userId, body);
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);
@@ -108,7 +108,7 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
         set.status = g.status;
         return g.body;
       }
-      const r = await catalog.updateProduct(g.orgId, params.id, body);
+      const r = await catalog.updateProduct(g.orgId, g.userId, params.id, body);
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);
@@ -131,7 +131,7 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
         set.status = g.status;
         return g.body;
       }
-      const r = await catalog.deactivateProduct(g.orgId, params.id);
+      const r = await catalog.deactivateProduct(g.orgId, g.userId, params.id);
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);
@@ -157,7 +157,7 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
         set.status = g.status;
         return g.body;
       }
-      const r = await catalog.createWarehouse(g.orgId, body);
+      const r = await catalog.createWarehouse(g.orgId, g.userId, body);
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);
@@ -192,7 +192,7 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
         set.status = scoped.status;
         return scoped.body;
       }
-      const r = await catalog.deactivateWarehouse(scoped.orgId, params.id);
+      const r = await catalog.deactivateWarehouse(scoped.orgId, scoped.userId, params.id);
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);

@@ -4,12 +4,16 @@ import { env } from './env.js';
 import { healthRoutes } from './routes/health.js';
 import { authRoutes } from './routes/auth.js';
 import { catalogRoutes } from './routes/catalog.js';
+import { adjustmentRoutes } from './routes/adjustments.js';
+import { transferRoutes } from './routes/transfers.js';
 import { AuthError } from './auth/service.js';
 
 const app = new Elysia()
   .use(healthRoutes)
   .use(authRoutes)
   .use(catalogRoutes)
+  .use(adjustmentRoutes)
+  .use(transferRoutes)
   .get('/api/v1', () => ({ success: true, data: { service: 'stockflow-api', version: 'v1' } }))
   .onError(({ code, error, set }) => {
     if (error instanceof AuthError) {

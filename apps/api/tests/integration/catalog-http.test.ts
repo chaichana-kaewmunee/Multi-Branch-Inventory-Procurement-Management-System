@@ -74,6 +74,14 @@ function req(
   );
 }
 
+/** Audit rows written for one entity; the route must write them in the same request. */
+async function auditFor(entityId: string) {
+  return db
+    .select({ action: schema.auditLogs.action, userId: schema.auditLogs.userId })
+    .from(schema.auditLogs)
+    .where(and(eq(schema.auditLogs.entityId, entityId), eq(schema.auditLogs.organizationId, orgA)));
+}
+
 const json = async (res: Response) => (await res.json()) as {
   success: boolean;
   data?: unknown;
@@ -137,6 +145,11 @@ describe('catalog HTTP', () => {
     const read = await req('GET', `/api/v1/products/${id}`, s, orgA);
     expect(read.status).toBe(200);
     expect(((await json(read)).data as { sku: string }).sku).toBe(`SKU-${run}-1`);
+
+    // Audit row written in the same request, attributed to the caller.
+    const logs = await auditFor(id);
+    expect(logs.map((l) => l.action)).toEqual(['PRODUCT_CREATED']);
+    expect(logs[0]?.userId).toBeDefined();
   });
 
   it('SEC-01/02: a product of another org is 404 (not 403), and not updatable', async () => {
@@ -194,6 +207,8 @@ describe('catalog HTTP', () => {
 
     const blocked = await req('DELETE', `/api/v1/products/${productId}`, s, orgA);
     expect(blocked.status).toBe(409);
+    // A refused deactivation writes no audit row.
+    expect((await auditFor(productId)).map((l) => l.action)).toEqual(['PRODUCT_CREATED']);
 
     const free = await req('POST', '/api/v1/products', s, orgA, {
       sku: `FREE-${run}`,
@@ -204,6 +219,10 @@ describe('catalog HTTP', () => {
     const deactivated = await req('DELETE', `/api/v1/products/${freeId}`, s, orgA);
     expect(deactivated.status).toBe(200);
     expect(((await json(deactivated)).data as { status: string }).status).toBe('inactive');
+    expect((await auditFor(freeId)).map((l) => l.action)).toEqual([
+      'PRODUCT_CREATED',
+      'PRODUCT_DEACTIVATED',
+    ]);
   });
 
   it('auditor (no product.create) gets 403 Permission denied', async () => {
@@ -250,6 +269,9 @@ describe('catalog HTTP', () => {
       .returning({ id: schema.warehouses.id });
     const ok = await req('DELETE', `/api/v1/warehouses/${emptyWh[0]!.id}`, s, orgA);
     expect(ok.status).toBe(200);
+    // Deactivation through the route writes an audit row; the refused one above did not.
+    expect((await auditFor(emptyWh[0]!.id)).map((l) => l.action)).toEqual(['WAREHOUSE_DEACTIVATED']);
+    expect((await auditFor(warehouseA)).map((l) => l.action)).not.toContain('WAREHOUSE_DEACTIVATED');
   });
 
   it('warehouse of another branch the user cannot access is masked as 404 on delete', async () => {

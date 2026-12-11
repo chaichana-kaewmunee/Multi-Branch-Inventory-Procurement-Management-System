@@ -3,6 +3,9 @@
  * - the balance row is created on first use (C-07: unique index resolves the race);
  * - the update only succeeds when the result stays >= 0 (ODR-05, R-02, C-01);
  * - the ledger row is appended in the same transaction (ODR-06, C-02 reconciliation).
+ *
+ * Pass the caller's transaction as `tx` to make the posting part of a larger
+ * atomic unit (e.g. a transfer dispatch). Without `tx` it opens its own.
  */
 import { and, eq, sql } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
@@ -29,51 +32,83 @@ export type StockPosting = {
   createdBy: string;
 };
 
-export async function postStockMovement(p: StockPosting): Promise<{ quantity: string }> {
+type Db = ReturnType<typeof getDb>;
+export type StockTx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+export async function postStockMovement(
+  p: StockPosting,
+  tx?: StockTx,
+): Promise<{ quantity: string }> {
   if (!DECIMAL.test(p.delta) || Number(p.delta) === 0) {
     throw new Error('delta must be a non-zero decimal with up to 3 places');
   }
-  const db = getDb();
+  if (tx) return applyPosting(tx, p);
+  return getDb().transaction((own) => applyPosting(own, p));
+}
 
-  return db.transaction(async (tx) => {
-    await tx
-      .insert(schema.stockBalances)
-      .values({
-        organizationId: p.organizationId,
-        warehouseId: p.warehouseId,
-        productId: p.productId,
-      })
-      .onConflictDoNothing({
-        target: [schema.stockBalances.warehouseId, schema.stockBalances.productId],
-      });
+/**
+ * Locks the product row and refuses to post stock to a product that is inactive.
+ * The FOR UPDATE lock makes a concurrent deactivation (which takes the same row lock)
+ * wait for this posting, so a posting can never land after a deactivation committed.
+ */
+export async function lockActiveProduct(tx: StockTx, organizationId: string, productId: string): Promise<void> {
+  const [product] = await tx
+    .select({ status: schema.products.status })
+    .from(schema.products)
+    .where(and(eq(schema.products.id, productId), eq(schema.products.organizationId, organizationId)))
+    .limit(1)
+    .for('update');
+  if (!product) throw new Error('Product not found');
+  if (product.status !== 'active') throw new InactiveProductError();
+}
 
-    const [updated] = await tx
-      .update(schema.stockBalances)
-      .set({
-        quantity: sql`${schema.stockBalances.quantity} + ${p.delta}::numeric`,
-        version: sql`${schema.stockBalances.version} + 1`,
-      })
-      .where(
-        and(
-          eq(schema.stockBalances.warehouseId, p.warehouseId),
-          eq(schema.stockBalances.productId, p.productId),
-          sql`${schema.stockBalances.quantity} + ${p.delta}::numeric >= 0`,
-        ),
-      )
-      .returning({ quantity: schema.stockBalances.quantity });
-    if (!updated) throw new InsufficientStockError();
+export class InactiveProductError extends Error {
+  constructor() {
+    super('Product is inactive');
+    this.name = 'InactiveProductError';
+  }
+}
 
-    await tx.insert(schema.stockMovements).values({
+async function applyPosting(tx: StockTx, p: StockPosting): Promise<{ quantity: string }> {
+  await lockActiveProduct(tx, p.organizationId, p.productId);
+
+  await tx
+    .insert(schema.stockBalances)
+    .values({
       organizationId: p.organizationId,
       warehouseId: p.warehouseId,
       productId: p.productId,
-      movementType: p.movementType,
-      quantity: p.delta,
-      referenceType: p.referenceType,
-      referenceId: p.referenceId,
-      createdBy: p.createdBy,
+    })
+    .onConflictDoNothing({
+      target: [schema.stockBalances.warehouseId, schema.stockBalances.productId],
     });
 
-    return { quantity: updated.quantity };
+  const [updated] = await tx
+    .update(schema.stockBalances)
+    .set({
+      quantity: sql`${schema.stockBalances.quantity} + ${p.delta}::numeric`,
+      version: sql`${schema.stockBalances.version} + 1`,
+    })
+    .where(
+      and(
+        eq(schema.stockBalances.warehouseId, p.warehouseId),
+        eq(schema.stockBalances.productId, p.productId),
+        sql`${schema.stockBalances.quantity} + ${p.delta}::numeric >= 0`,
+      ),
+    )
+    .returning({ quantity: schema.stockBalances.quantity });
+  if (!updated) throw new InsufficientStockError();
+
+  await tx.insert(schema.stockMovements).values({
+    organizationId: p.organizationId,
+    warehouseId: p.warehouseId,
+    productId: p.productId,
+    movementType: p.movementType,
+    quantity: p.delta,
+    referenceType: p.referenceType,
+    referenceId: p.referenceId,
+    createdBy: p.createdBy,
   });
+
+  return { quantity: updated.quantity };
 }
