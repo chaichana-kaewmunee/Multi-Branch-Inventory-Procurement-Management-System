@@ -14,11 +14,11 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: CatalogErro
 export type ProductRow = typeof schema.products.$inferSelect;
 export type WarehouseRow = typeof schema.warehouses.$inferSelect;
 
-function fail(status: number, code: string, message: string): { ok: false; error: CatalogError } {
+export function fail(status: number, code: string, message: string): { ok: false; error: CatalogError } {
   return { ok: false, error: { status, code, message } };
 }
 
-function ok<T>(value: T): { ok: true; value: T } {
+export function ok<T>(value: T): { ok: true; value: T } {
   return { ok: true, value };
 }
 

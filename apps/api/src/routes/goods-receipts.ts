@@ -1,0 +1,136 @@
+import { Elysia, t } from 'elysia';
+import { requireSession } from './auth.js';
+import { authorize } from '../auth/rbac.js';
+import {
+  createGoodsReceipt,
+  postGoodsReceipt,
+  listGoodsReceipts,
+  getGoodsReceipt,
+  cancelGoodsReceipt,
+} from '../procurement/goods-receipt-service.js';
+
+function errorBody(code: string, message: string) {
+  return { success: false as const, error: { code, message } };
+}
+
+async function gate(request: Request, permission: string) {
+  const session = await requireSession(request, request.method);
+  if ('status' in session) {
+    return { ok: false as const, status: session.status, body: errorBody(session.code, session.message) };
+  }
+  const result = await authorize({
+    userId: session.ctx.userId,
+    organizationHeader: request.headers.get('x-active-organization'),
+    permission,
+  });
+  if ('status' in result) {
+    return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
+  }
+  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId };
+}
+
+export const goodsReceiptRoutes = new Elysia({ prefix: '/api/v1/goods-receipts' })
+  .get(
+    '/',
+    async ({ query, request, set }) => {
+      const g = await gate(request, 'receiving.read');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await listGoodsReceipts(g.orgId, {
+        poId: query.poId,
+        warehouseId: query.warehouseId,
+        page: query.page,
+        limit: query.limit,
+      });
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    {
+      query: t.Object({
+        poId: t.Optional(t.String()),
+        warehouseId: t.Optional(t.String()),
+        page: t.Optional(t.Numeric()),
+        limit: t.Optional(t.Numeric()),
+      }),
+    },
+  )
+  .get('/:id', async ({ params, request, set }) => {
+    const g = await gate(request, 'receiving.read');
+    if (!g.ok) {
+      set.status = g.status;
+      return g.body;
+    }
+    const r = await getGoodsReceipt(g.orgId, params.id);
+    if (!r.ok) {
+      set.status = r.error.status;
+      return errorBody(r.error.code, r.error.message);
+    }
+    return { success: true, data: r.value };
+  })
+  .post(
+    '/',
+    async ({ body, request, set }) => {
+      const g = await gate(request, 'receiving.create');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await createGoodsReceipt(g.orgId, g.userId, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    {
+      body: t.Object({
+        poId: t.String(),
+        warehouseId: t.String(),
+        receivedDate: t.String(),
+        notes: t.Optional(t.String()),
+        items: t.Array(
+          t.Object({
+            poItemId: t.String(),
+            receivedQuantity: t.String(),
+            damagedQuantity: t.String(),
+          }),
+        ),
+      }),
+    },
+  )
+  .post('/:id/post', async ({ params, request, set }) => {
+    const g = await gate(request, 'receiving.post');
+    if (!g.ok) {
+      set.status = g.status;
+      return g.body;
+    }
+    const rawKey = request.headers.get('idempotency-key')?.trim();
+    if (rawKey && rawKey.length > 200) {
+      set.status = 422;
+      return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
+    }
+    const r = await postGoodsReceipt(g.orgId, g.userId, params.id, rawKey || undefined);
+    if (!r.ok) {
+      set.status = r.error.status;
+      return errorBody(r.error.code, r.error.message);
+    }
+    return { success: true, data: r.value };
+  })
+  .post('/:id/cancel', async ({ params, request, set }) => {
+    const g = await gate(request, 'receiving.create');
+    if (!g.ok) {
+      set.status = g.status;
+      return g.body;
+    }
+    const r = await cancelGoodsReceipt(g.orgId, g.userId, params.id);
+    if (!r.ok) {
+      set.status = r.error.status;
+      return errorBody(r.error.code, r.error.message);
+    }
+    return { success: true, data: r.value };
+  });

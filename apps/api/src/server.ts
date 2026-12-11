@@ -6,6 +6,7 @@ import { authRoutes } from './routes/auth.js';
 import { catalogRoutes } from './routes/catalog.js';
 import { supplierRoutes } from './routes/suppliers.js';
 import { purchaseOrderRoutes } from './routes/purchase-orders.js';
+import { goodsReceiptRoutes } from './routes/goods-receipts.js';
 import { adjustmentRoutes } from './routes/adjustments.js';
 import { transferRoutes } from './routes/transfers.js';
 import { AuthError } from './auth/service.js';
@@ -16,6 +17,7 @@ const app = new Elysia()
   .use(catalogRoutes)
   .use(supplierRoutes)
   .use(purchaseOrderRoutes)
+  .use(goodsReceiptRoutes)
   .use(adjustmentRoutes)
   .use(transferRoutes)
   .get('/api/v1', () => ({ success: true, data: { service: 'stockflow-api', version: 'v1' } }))

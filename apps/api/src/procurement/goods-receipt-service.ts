@@ -1,0 +1,310 @@
+import { and, desc, eq, sql, count, type SQL } from 'drizzle-orm';
+import { getDb, schema } from '@stockflow/database';
+import { CounterService } from '../inventory/counter.js';
+import { auditService } from '../inventory/audit.js';
+import { postStockMovement } from '../inventory/stock.js';
+import type { Result } from '../catalog/service.js';
+import { fail, ok } from '../catalog/service.js';
+
+export type GoodsReceiptRow = typeof schema.goodsReceipts.$inferSelect;
+export type GoodsReceiptItemRow = typeof schema.goodsReceiptItems.$inferSelect;
+
+export interface CreateGoodsReceiptInput {
+  poId: string;
+  warehouseId: string;
+  receivedDate: string;
+  notes?: string;
+  items: {
+    poItemId: string;
+    receivedQuantity: string;
+    damagedQuantity: string;
+  }[];
+}
+
+export interface PostGoodsReceiptInput {
+  postedBy: string;
+}
+
+export async function createGoodsReceipt(
+  orgId: string,
+  userId: string,
+  input: CreateGoodsReceiptInput,
+): Promise<Result<{ grn: GoodsReceiptRow; items: GoodsReceiptItemRow[] }>> {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const po = await tx.query.purchaseOrders.findFirst({
+      where: and(eq(schema.purchaseOrders.id, input.poId), eq(schema.purchaseOrders.organizationId, orgId)),
+    });
+    if (!po) return fail(404, 'NOT_FOUND', 'Purchase order not found');
+
+    const wh = await tx.query.warehouses.findFirst({
+      where: and(eq(schema.warehouses.id, input.warehouseId), eq(schema.warehouses.organizationId, orgId)),
+    });
+    if (!wh) return fail(404, 'NOT_FOUND', 'Warehouse not found');
+
+    if (!['approved', 'partially_received'].includes(po.status)) {
+      return fail(409, 'INVALID_STATE_TRANSITION', 'PO must be approved or partially received to receive goods');
+    }
+
+    const poItems = await tx.query.purchaseOrderItems.findMany({
+      where: and(eq(schema.purchaseOrderItems.organizationId, orgId), eq(schema.purchaseOrderItems.purchaseOrderId, po.id)),
+    });
+
+    if (poItems.length === 0) return fail(400, 'VALIDATION_ERROR', 'PO has no items');
+
+    const grItemsData = [];
+    for (const item of input.items) {
+      const poi = poItems.find(p => p.id === item.poItemId);
+      if (!poi) return fail(404, 'NOT_FOUND', `PO item ${item.poItemId} not found or belongs to another org`);
+      const recv = Number(item.receivedQuantity);
+      const dmg = Number(item.damagedQuantity);
+      if (!Number.isFinite(recv) || !Number.isFinite(dmg) || recv < 0 || dmg < 0 || recv + dmg <= 0) {
+        return fail(400, 'VALIDATION_ERROR', 'Quantities must be non-negative and total received must be positive');
+      }
+      grItemsData.push({
+        organizationId: orgId,
+        purchaseOrderItemId: poi.id,
+        productId: poi.productId,
+        receivedQuantity: item.receivedQuantity,
+        damagedQuantity: item.damagedQuantity,
+      });
+    }
+
+    const docNo = await CounterService.increment(tx, orgId, 'GRN', new Date().getFullYear(), 6);
+
+    const [grn] = await tx.insert(schema.goodsReceipts).values({
+      organizationId: orgId,
+      purchaseOrderId: po.id,
+      warehouseId: wh.id,
+      documentNo: docNo,
+      status: 'recorded',
+      receivedBy: userId,
+      receivedAt: new Date(input.receivedDate),
+    }).returning();
+    if (!grn) return fail(500, 'INTERNAL_ERROR', 'Failed to create GRN');
+
+    const finalGrItems = grItemsData.map(i => ({
+      goodsReceiptId: grn.id,
+      organizationId: i.organizationId,
+      purchaseOrderItemId: i.purchaseOrderItemId,
+      productId: i.productId,
+      quantity: (Number(i.receivedQuantity) + Number(i.damagedQuantity)).toString(),
+      damagedQuantity: i.damagedQuantity,
+    }));
+    const grItems = await tx.insert(schema.goodsReceiptItems).values(finalGrItems).returning();
+
+    await auditService.log({
+      organizationId: orgId,
+      userId,
+      action: 'GOODS_RECEIPT_CREATED',
+      entityType: 'goods_receipt',
+      entityId: grn.id,
+      metadata: { docNo, poId: po.id },
+    }, tx);
+
+    return ok({ grn, items: grItems });
+  });
+}
+
+export async function postGoodsReceipt(
+  orgId: string,
+  userId: string,
+  grnId: string,
+  idempotencyKey?: string,
+): Promise<Result<GoodsReceiptRow>> {
+  const db = getDb();
+  const endpoint = `POST /api/v1/goods-receipts/${grnId}/post`;
+
+  return db.transaction(async (tx) => {
+    // 1. Lock GRN first so concurrent retries with the same Idempotency-Key serialize cleanly (C-03)
+    const [grn] = await tx.select().from(schema.goodsReceipts)
+      .where(and(eq(schema.goodsReceipts.id, grnId), eq(schema.goodsReceipts.organizationId, orgId)))
+      .for('update');
+    if (!grn) return fail(404, 'NOT_FOUND', 'GRN not found');
+
+    // 2. Check idempotency key (SEC-12 / SEC-13)
+    if (idempotencyKey) {
+      const [existingKey] = await tx.select().from(schema.idempotencyKeys)
+        .where(and(
+          eq(schema.idempotencyKeys.organizationId, orgId),
+          eq(schema.idempotencyKeys.requestKey, idempotencyKey),
+        ));
+      if (existingKey) {
+        if (existingKey.endpoint !== endpoint) {
+          return fail(409, 'IDEMPOTENCY_KEY_REUSED', 'Idempotency-Key has already been used for another request');
+        }
+        if (existingKey.responseBody) {
+          return ok(JSON.parse(existingKey.responseBody) as GoodsReceiptRow);
+        }
+      }
+    }
+
+    if (grn.status !== 'recorded') return fail(409, 'INVALID_STATE_TRANSITION', 'Only recorded GRNs can be posted');
+
+    // 2. Lock PO (prevent concurrent cancel)
+    const [po] = await tx.select().from(schema.purchaseOrders)
+      .where(and(eq(schema.purchaseOrders.id, grn.purchaseOrderId), eq(schema.purchaseOrders.organizationId, orgId)))
+      .for('update');
+    if (!po) return fail(404, 'NOT_FOUND', 'PO not found');
+    if (!['approved', 'partially_received'].includes(po.status)) {
+      return fail(409, 'INVALID_STATE_TRANSITION', 'PO is not in a receivable state');
+    }
+
+    // 3. Lock PO Items (sorted by ID to prevent deadlock) and validate BR-042
+    const grItems = await tx.select().from(schema.goodsReceiptItems)
+      .where(eq(schema.goodsReceiptItems.goodsReceiptId, grn.id));
+    const poItems = await tx.select().from(schema.purchaseOrderItems)
+      .where(and(eq(schema.purchaseOrderItems.organizationId, orgId), eq(schema.purchaseOrderItems.purchaseOrderId, po.id)))
+      .orderBy(schema.purchaseOrderItems.id)
+      .for('update');
+
+    for (const grItem of grItems) {
+      const poi = poItems.find(p => p.id === grItem.purchaseOrderItemId);
+      if (!poi) return fail(404, 'NOT_FOUND', 'PO item not found');
+      
+      const currentReceived = Number(poi.receivedQuantity || '0');
+      // grItem.quantity already stores receivedQuantity + damagedQuantity (ODR-16 / BR-043)
+      const newTotal = Number(grItem.quantity || '0');
+      const ordered = Number(poi.quantity);
+
+      if (currentReceived + newTotal > ordered) {
+        return fail(409, 'OVER_RECEIVE_REJECTED', `Over-receipt for product ${poi.productId}: ${currentReceived + newTotal} > ${ordered}`);
+      }
+    }
+
+    // 4. Process stock and update PO items
+    for (const grItem of grItems) {
+      const poi = poItems.find(p => p.id === grItem.purchaseOrderItemId)!;
+      const total = Number(grItem.quantity || '0');
+
+      if (total > 0) {
+        await postStockMovement({
+          organizationId: orgId,
+          warehouseId: grn.warehouseId,
+          productId: poi.productId,
+          delta: total.toString(),
+          movementType: 'receipt',
+          referenceType: 'goods_receipt',
+          referenceId: grn.id,
+          createdBy: userId,
+        }, tx);
+
+        await tx.update(schema.purchaseOrderItems)
+          .set({ receivedQuantity: sql`CAST(${poi.receivedQuantity || '0'} AS NUMERIC) + ${total}` })
+          .where(eq(schema.purchaseOrderItems.id, poi.id));
+      }
+    }
+
+    // 5. Update PO status (BR-050)
+    const allPoi = await tx.query.purchaseOrderItems.findMany({
+      where: and(eq(schema.purchaseOrderItems.purchaseOrderId, po.id), eq(schema.purchaseOrderItems.organizationId, orgId)),
+    });
+    const fullyReceived = allPoi.every(p => Number(p.receivedQuantity || '0') >= Number(p.quantity));
+    const hasReceived = allPoi.some(p => Number(p.receivedQuantity || '0') > 0);
+    
+    const newPoStatus = fullyReceived ? 'fully_received' : (hasReceived ? 'partially_received' : 'approved');
+    await tx.update(schema.purchaseOrders)
+      .set({ status: newPoStatus })
+      .where(eq(schema.purchaseOrders.id, po.id));
+
+    // 6. Update GRN status
+    const [postedGrn] = await tx.update(schema.goodsReceipts)
+      .set({ status: 'posted', receivedBy: userId, receivedAt: new Date() })
+      .where(eq(schema.goodsReceipts.id, grn.id))
+      .returning();
+
+    await auditService.log({
+      organizationId: orgId,
+      userId,
+      action: 'GOODS_RECEIPT_POSTED',
+      entityType: 'goods_receipt',
+      entityId: grn.id,
+      metadata: { docNo: grn.documentNo, poId: po.id, status: newPoStatus },
+    }, tx);
+
+    if (!postedGrn) return fail(500, 'INTERNAL_ERROR', 'Failed to post GRN');
+
+    if (idempotencyKey) {
+      await tx.insert(schema.idempotencyKeys).values({
+        organizationId: orgId,
+        requestKey: idempotencyKey,
+        endpoint,
+        responseCode: 200,
+        responseBody: JSON.stringify(postedGrn),
+      });
+    }
+
+    return ok(postedGrn);
+  });
+}
+
+export async function listGoodsReceipts(
+  orgId: string,
+  query: { poId?: string; warehouseId?: string; page?: number; limit?: number },
+): Promise<Result<{ items: GoodsReceiptRow[]; total: number }>> {
+  const db = getDb();
+  const page = query.page || 1;
+  const limit = query.limit || 20;
+  const offset = (page - 1) * limit;
+
+  const where: SQL[] = [];
+  if (query.poId) where.push(eq(schema.goodsReceipts.purchaseOrderId, query.poId));
+  if (query.warehouseId) where.push(eq(schema.goodsReceipts.warehouseId, query.warehouseId));
+  where.push(eq(schema.goodsReceipts.organizationId, orgId));
+
+  const result = await db.transaction(async (tx) => {
+    const [totalRows] = await tx.select({ count: count() }).from(schema.goodsReceipts).where(and(...where));
+    if (!totalRows) return fail(500, 'INTERNAL_ERROR', 'Failed to count GRNs');
+    const rows = await tx.select().from(schema.goodsReceipts).where(and(...where)).limit(limit).offset(offset).orderBy(desc(sql`created_at`));
+    return ok({ rows, total: totalRows.count });
+  });
+
+  if (!result.ok) return result;
+  return ok({ items: result.value.rows, total: result.value.total });
+}
+
+export async function getGoodsReceipt(orgId: string, id: string): Promise<Result<{ grn: GoodsReceiptRow; items: GoodsReceiptItemRow[] }>> {
+  const db = getDb();
+  const grn = await db.query.goodsReceipts.findFirst({
+    where: and(eq(schema.goodsReceipts.id, id), eq(schema.goodsReceipts.organizationId, orgId)),
+  });
+  if (!grn) return fail(404, 'NOT_FOUND', 'GRN not found');
+
+  const items = await db.query.goodsReceiptItems.findMany({
+    where: and(eq(schema.goodsReceiptItems.goodsReceiptId, id), eq(schema.goodsReceiptItems.organizationId, orgId)),
+  });
+
+  return ok({ grn, items });
+}
+
+export async function cancelGoodsReceipt(
+  orgId: string,
+  userId: string,
+  grnId: string,
+): Promise<Result<GoodsReceiptRow>> {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const [grn] = await tx.select().from(schema.goodsReceipts)
+      .where(and(eq(schema.goodsReceipts.id, grnId), eq(schema.goodsReceipts.organizationId, orgId)))
+      .for('update');
+    if (!grn) return fail(404, 'NOT_FOUND', 'GRN not found');
+    if (grn.status === 'posted') return fail(409, 'INVALID_STATE_TRANSITION', 'Posted GRNs cannot be cancelled');
+    
+    const [cancelledGrn] = await tx.update(schema.goodsReceipts)
+      .set({ status: 'cancelled' })
+      .where(eq(schema.goodsReceipts.id, grn.id))
+      .returning();
+
+    await auditService.log({
+      organizationId: orgId,
+      userId,
+      action: 'GOODS_RECEIPT_CANCELLED',
+      entityType: 'goods_receipt',
+      entityId: grn.id,
+      metadata: { docNo: grn.documentNo },
+    }, tx);
+
+    if (!cancelledGrn) return fail(500, 'INTERNAL_ERROR', 'Failed to cancel GRN');
+    return ok(cancelledGrn);
+  });
+}
