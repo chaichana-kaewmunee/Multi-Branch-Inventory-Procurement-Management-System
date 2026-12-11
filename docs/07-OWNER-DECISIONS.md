@@ -20,7 +20,7 @@ For each ODR, reply with the number and either **accept the default**,
 - **Alternatives:** schema-per-tenant; database-per-tenant.
 - **Consequence if changed:** schema-per-tenant multiplies migration and
   testing effort; RLS optional hardening later.
-- **Status:** PROPOSED
+- **Status:** ACCEPTED (default confirmed by owner)
 
 ## ODR-02 — Users and organizations
 - **Question:** Can one user account belong to multiple organizations?
@@ -32,24 +32,24 @@ For each ODR, reply with the number and either **accept the default**,
 - **Question:** Relationship between branch and warehouse?
 - **Default:** A branch may have multiple warehouses; a warehouse belongs to
   at most one branch (nullable). Balances are per warehouse.
-- **Status:** PROPOSED
+- **Status:** ACCEPTED (default confirmed by owner)
 
 ## ODR-04 — Quantity precision
 - **Question:** Precision for stock quantities?
 - **Default:** NUMERIC(18,3) — supports piece counts and fractional units
   (kg, liters).
-- **Status:** PROPOSED
+- **Status:** ACCEPTED (default confirmed by owner)
 
 ## ODR-05 — Negative stock
 - **Question:** Allow negative stock (backorders)?
 - **Default:** Not allowed, at any layer; DB CHECK as backstop.
-- **Status:** PROPOSED
+- **Status:** ACCEPTED (default confirmed by owner)
 
 ## ODR-06 — Stock ledger immutability
 - **Question:** How are ledger corrections handled?
 - **Default:** Append-only; no updates/deletes; corrections via adjustment
   documents only.
-- **Status:** PROPOSED
+- **Status:** ACCEPTED (default confirmed by owner)
 
 ## ODR-07 — Inventory costing (WAC)
 - **Question:** Implement weighted average cost in V1?
@@ -58,7 +58,7 @@ For each ODR, reply with the number and either **accept the default**,
   balance × product.unit_cost. Rationale: WAC touches every posting path and
   needs a precise policy (returns, transfers, adjustments) — high risk for
   little portfolio value vs. getting the ledger/concurrency core perfect.
-- **Status:** PROPOSED (this is the biggest scope decision — please confirm)
+- **Status:** ACCEPTED (default confirmed by owner: WAC deferred to V2)
 
 ## ODR-08 — Approval workflow depth
 - **Question:** Single-step or configurable multi-step approvals?
@@ -140,7 +140,7 @@ For each ODR, reply with the number and either **accept the default**,
 - **Default:** `document_counters` table (org, doc_type, year, last_number)
   incremented with `FOR UPDATE` inside the creating transaction → `PO-2025-000123`,
   gapless per org per year.
-- **Status:** PROPOSED
+- **Status:** ACCEPTED (default confirmed by owner)
 
 ## ODR-20 — Soft delete policy
 - **Question:** Which entities support soft delete?
@@ -148,7 +148,7 @@ For each ODR, reply with the number and either **accept the default**,
   warehouses, branches (status → `inactive`). Documents are never deleted —
   they are cancelled. Deletion of a product with non-zero stock anywhere is
   rejected.
-- **Status:** PROPOSED
+- **Status:** ACCEPTED (default confirmed by owner)
 
 ## ODR-21 — Rate limiting & lockout
 - **Question:** Login protection level?
@@ -159,4 +159,4 @@ For each ODR, reply with the number and either **accept the default**,
 ## ODR-22 — Product variants
 - **Question:** Variants (size/color) in V1?
 - **Default:** Defer to V2; `products` stays flat.
-- **Status:** PROPOSED
+- **Status:** ACCEPTED (default confirmed by owner)

@@ -49,7 +49,6 @@ features until it passes (proposal §11).
       Verified: `tests/integration/rbac-http.test.ts` — forged org returns 403 with message "No active membership in this organization", while the same session with its own org returns 200 (positive control). Helper level: `rbac.test.ts` (6/6).
 - [x] Oversized payload rejected with 413/422 (SEC-21).
       Verified: `tests/integration/rbac-http.test.ts` — a 1 MB `branchId` returns 422 from the schema (`maxLength: 36`) before the handler runs.
-- [ ] Audit helper writes an `audit_logs` row in the same transaction as the mutation (BR-026, R1).
 - **Evidence:** `auth-routes`/`rbac` integration test output; curl runs for SEC-05/10/11/21.
 
 **Moved out of Gate 2 (need tables from later phases; tested there):**
@@ -65,9 +64,10 @@ features until it passes (proposal §11).
 - [ ] Receive/adjust posting writes movement + balance atomically (BR-002/021).
 - [ ] Adjustment workflow states enforced; posting idempotent.
 - [ ] Reconciliation SQL: `SUM(movements) == balance` for all rows — zero mismatches.
-- [ ] C-01, C-02, C-07 concurrency tests pass (never negative; no double effect).
+- [x] C-01, C-02, C-07 concurrency tests pass (never negative; no double effect). Evidence: `tests/integration/concurrency-stock.test.ts` (4/4), plus ODR-06 ledger immutability test.
 - [ ] Ledger is append-only at DB privilege level (SEC-15).
 - [ ] Product with stock cannot be deactivated.
+- [ ] Audit helper writes an `audit_logs` row in the same transaction as the mutation (BR-026, R1). Moved here from Gate 2: it needs the inventory tables.
 - **Evidence:** test run output including concurrency suite + reconciliation result.
 
 ## Gate 4 — Procurement & Receiving

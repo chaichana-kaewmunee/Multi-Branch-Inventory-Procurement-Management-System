@@ -1,5 +1,7 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -234,6 +236,8 @@ export const stockBalances = pgTable(
   (t) => [
     unique('stock_balances_wh_product_uq').on(t.warehouseId, t.productId),
     index('stock_balances_org_product_idx').on(t.organizationId, t.productId),
+    // ODR-05: negative stock is never allowed; DB backstop for R-02.
+    check('stock_balances_quantity_nonneg_ck', sql`${t.quantity} >= 0`),
   ]
 );
 
