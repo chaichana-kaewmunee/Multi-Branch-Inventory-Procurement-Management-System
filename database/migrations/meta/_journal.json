@@ -64,6 +64,13 @@
       "when": 1797300000000,
       "tag": "0009_procurement_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797400000000,
+      "tag": "0010_supplier_fk",
+      "breakpoints": true
     }
   ]
 }

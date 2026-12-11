@@ -54,7 +54,7 @@ export const SYSTEM_ROLES: Record<string, string[]> = {
     'product.read', 'product.create', 'product.update', 'product.delete',
     'warehouse.read', 'warehouse.manage', 'inventory.read',
     'inventory.adjust.create', 'inventory.adjust.approve', 'inventory.adjust.post',
-    'supplier.read',
+    'supplier.read', 'supplier.manage',
     'purchase.read', 'purchase.create', 'purchase.update', 'purchase.approve',
     'receiving.read', 'receiving.create', 'receiving.post',
     'transfer.read', 'transfer.create', 'transfer.approve', 'transfer.dispatch', 'transfer.receive',

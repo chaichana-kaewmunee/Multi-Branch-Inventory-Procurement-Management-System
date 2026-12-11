@@ -189,7 +189,10 @@ export const suppliers = pgTable(
     phone: varchar('phone', { length: 50 }),
     isActive: boolean('is_active').notNull().default(true),
   },
-  (t) => [unique('suppliers_org_name_uq').on(t.organizationId, t.name)]
+  (t) => [
+    unique('suppliers_org_name_uq').on(t.organizationId, t.name),
+    unique('suppliers_id_org_uq').on(t.id, t.organizationId),
+  ]
 );
 
 export const warehouses = pgTable(
@@ -326,6 +329,11 @@ export const purchaseOrders = pgTable(
     unique('purchase_orders_org_docno_uq').on(t.organizationId, t.documentNo),
     unique('purchase_orders_id_org_uq').on(t.id, t.organizationId),
     index('purchase_orders_org_status_idx').on(t.organizationId, t.status),
+    foreignKey({
+      name: 'purchase_orders_supplier_fk',
+      columns: [t.supplierId, t.organizationId],
+      foreignColumns: [suppliers.id, suppliers.organizationId],
+    }),
   ]
 );
 
