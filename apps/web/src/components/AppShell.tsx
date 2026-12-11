@@ -1,20 +1,87 @@
+import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../lib/api';
 import { useAuthStore } from '../lib/auth';
 import { useI18nStore, useT, type TranslationKey } from '../lib/i18n';
 import { HealthStatus } from './HealthStatus';
+import { NotificationBell } from './layout/NotificationBell';
+import { OrgSwitcher } from './layout/OrgSwitcher';
+import { ThemeToggle } from './layout/ThemeToggle';
+import { Drawer } from './ui';
 
-const NAV_ITEMS: Array<{ to: string; key: TranslationKey; end?: boolean }> = [
-  { to: '/', key: 'navDashboard', end: true },
-  { to: '/products', key: 'navProducts' },
-  { to: '/warehouses', key: 'navWarehouses' },
-  { to: '/suppliers', key: 'navSuppliers' },
-  { to: '/purchase-orders', key: 'navPurchaseOrders' },
-  { to: '/goods-receipts', key: 'navGoodsReceipts' },
-  { to: '/transfers', key: 'navTransfers' },
-  { to: '/stock-counts', key: 'navStockCounts' },
-  { to: '/reports', key: 'navReports' },
+interface NavGroup {
+  groupKey: TranslationKey;
+  items: Array<{ to: string; key: TranslationKey; end?: boolean }>;
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    groupKey: 'groupOverview',
+    items: [{ to: '/', key: 'navDashboard', end: true }],
+  },
+  {
+    groupKey: 'groupMasterData',
+    items: [
+      { to: '/products', key: 'navProducts' },
+      { to: '/warehouses', key: 'navWarehouses' },
+      { to: '/suppliers', key: 'navSuppliers' },
+    ],
+  },
+  {
+    groupKey: 'groupProcurement',
+    items: [
+      { to: '/purchase-orders', key: 'navPurchaseOrders' },
+      { to: '/goods-receipts', key: 'navGoodsReceipts' },
+    ],
+  },
+  {
+    groupKey: 'groupWarehouseOps',
+    items: [
+      { to: '/transfers', key: 'navTransfers' },
+      { to: '/stock-counts', key: 'navStockCounts' },
+    ],
+  },
+  {
+    groupKey: 'groupGovernance',
+    items: [
+      { to: '/reports', key: 'navReports' },
+      { to: '/settings/users', key: 'navUserApprovals' },
+      { to: '/settings/sessions', key: 'navSessions' },
+    ],
+  },
 ];
+
+function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
+  const t = useT();
+  return (
+    <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Main navigation">
+      {NAV_GROUPS.map((group) => (
+        <div key={group.groupKey} className="space-y-1">
+          <div className="px-2.5 text-[11px] font-semibold text-[var(--ink-subtle)]">
+            {t(group.groupKey)}
+          </div>
+          {group.items.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                `sf-focus-ring block rounded-[var(--radius-md)] px-2.5 py-1.5 text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                    : 'text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--ink-primary)]'
+                }`
+              }
+            >
+              {t(item.key)}
+            </NavLink>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
+}
 
 export function AppShell() {
   const t = useT();
@@ -23,6 +90,7 @@ export function AppShell() {
   const user = useAuthStore((s) => s.user);
   const clearAuth = useAuthStore((s) => s.clear);
   const navigate = useNavigate();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   async function handleLogout() {
     try {
@@ -35,53 +103,65 @@ export function AppShell() {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-950 text-slate-100">
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-800 bg-slate-900/60 md:flex">
-        <div className="border-b border-slate-800 px-5 py-4">
-          <div className="text-base font-bold tracking-wider text-emerald-400">{t('appTitle')}</div>
-          <div className="mt-0.5 text-xs text-slate-400">{t('appSubtitle')}</div>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] md:flex">
+        <div className="border-b border-[var(--border-hairline)] px-4 py-3.5">
+          <div className="text-sm font-bold tracking-wide text-[var(--accent-primary)]">{t('appTitle')}</div>
+          <div className="mt-0.5 text-xs text-[var(--ink-muted)]">{t('appSubtitle')}</div>
         </div>
-        <nav className="flex-1 space-y-1 p-3">
-          {NAV_ITEMS.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                `block rounded-lg px-3 py-2 text-sm font-medium transition ${
-                  isActive
-                    ? 'bg-emerald-500/15 text-emerald-300'
-                    : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
-                }`
-              }
-            >
-              {t(item.key)}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="border-t border-slate-800 p-4">
+        <SidebarNav />
+        <div className="border-t border-[var(--border-hairline)] px-4 py-3">
           <HealthStatus />
         </div>
       </aside>
 
-      <div className="flex flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-slate-800 bg-slate-950/90 px-6 py-3">
-          <div className="text-sm font-semibold text-slate-200 md:hidden">{t('appTitle')}</div>
-          <div className="ml-auto flex items-center gap-3">
+      <Drawer
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        title={t('appTitle')}
+        subtitle={t('appSubtitle')}
+        widthClassName="max-w-xs"
+      >
+        <SidebarNav onNavigate={() => setMobileMenuOpen(false)} />
+      </Drawer>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 md:px-6">
+          <div className="flex items-center gap-3">
+            <span
+              role="button"
+              tabIndex={0}
+              aria-label={t('openMenu')}
+              onClick={() => setMobileMenuOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') setMobileMenuOpen(true);
+              }}
+              className="sf-focus-ring inline-flex cursor-pointer items-center rounded-[var(--radius-sm)] border border-[var(--border-hairline)] px-2 py-1 text-xs font-medium text-[var(--ink-primary)] md:hidden"
+            >
+              ☰
+            </span>
+            <OrgSwitcher />
+          </div>
+
+          <div className="ml-auto flex items-center gap-2.5">
             <button
               type="button"
               onClick={toggleLocale}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-surface-hover)]"
             >
               {locale === 'th' ? 'TH / EN' : 'EN / TH'}
             </button>
+            <ThemeToggle />
+            <NotificationBell />
             {user && (
               <>
-                <span className="text-xs text-slate-400">{user.displayName || user.email}</span>
+                <span className="hidden text-xs font-medium text-[var(--ink-muted)] sm:inline">
+                  {user.displayName || user.email}
+                </span>
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+                  className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--ink-primary)]"
                 >
                   {t('signOut')}
                 </button>
@@ -90,7 +170,7 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-6">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-6">
           <Outlet />
         </main>
       </div>

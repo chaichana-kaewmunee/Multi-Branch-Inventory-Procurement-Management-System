@@ -115,7 +115,7 @@ export function ProductsPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-white">{t('navProducts')}</h1>
+        <h1 className="text-xl font-semibold text-[var(--ink-primary)]">{t('navProducts')}</h1>
         <div className="flex items-center gap-2">
           <input
             type="search"
@@ -125,12 +125,12 @@ export function ProductsPage() {
               setPage(1);
             }}
             placeholder={`${t('sku')} / ${t('product')}...`}
-            className="w-56 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+            className="w-56 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
           />
           <button
             type="button"
             onClick={startCreate}
-            className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+            className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)]"
           >
             + New Product
           </button>
@@ -138,25 +138,25 @@ export function ProductsPage() {
       </div>
 
       {showForm && (
-        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:grid-cols-3">
+        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:grid-cols-3">
           <input
             value={sku}
             disabled={Boolean(editingId)}
             onChange={(e) => setSku(e.target.value)}
             placeholder="SKU *"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white disabled:opacity-50"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)] disabled:opacity-50"
           />
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Product name *"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           />
           <select
             value={unitId || units.data?.[0]?.id || ''}
             disabled={Boolean(editingId)}
             onChange={(e) => setUnitId(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white disabled:opacity-50"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)] disabled:opacity-50"
           >
             {(units.data ?? []).map((u) => (
               <option key={u.id} value={u.id}>
@@ -168,14 +168,14 @@ export function ProductsPage() {
             <button
               type="submit"
               disabled={save.isPending}
-              className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
             >
               {editingId ? 'Save Changes' : 'Create'}
             </button>
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+              className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)]"
             >
               Cancel
             </button>
@@ -184,7 +184,7 @@ export function ProductsPage() {
       )}
 
       {actionError && (
-        <div className="rounded-lg border border-rose-800 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+        <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
           {actionError}
         </div>
       )}
@@ -196,9 +196,9 @@ export function ProductsPage() {
       ) : items.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-800">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border-hairline)]">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 bg-slate-900/80 text-xs text-slate-400">
+            <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
               <tr>
                 <th className="px-4 py-2.5">{t('sku')}</th>
                 <th className="px-4 py-2.5">{t('product')}</th>
@@ -206,17 +206,17 @@ export function ProductsPage() {
                 <th className="px-4 py-2.5 text-right">{t('actions')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-[var(--border-hairline)]">
               {items.map((p) => (
-                <tr key={p.id} className="hover:bg-slate-900/40">
-                  <td className="px-4 py-2.5 font-mono text-xs text-emerald-300">{p.sku}</td>
-                  <td className="px-4 py-2.5 text-white">{p.name}</td>
+                <tr key={p.id} className="hover:bg-[var(--bg-surface-hover)]">
+                  <td className="px-4 py-2.5 font-mono text-xs text-[var(--accent-primary)] font-medium">{p.sku}</td>
+                  <td className="px-4 py-2.5 text-[var(--ink-primary)]">{p.name}</td>
                   <td className="px-4 py-2.5">
                     <span
                       className={`rounded-full px-2 py-0.5 text-xs ${
                         p.status === 'active'
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-slate-800 text-slate-400'
+                          ? 'border border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-ink)] font-medium'
+                          : 'bg-[var(--bg-surface-subtle)] text-[var(--ink-muted)]'
                       }`}
                     >
                       {p.status}
@@ -227,7 +227,7 @@ export function ProductsPage() {
                       <button
                         type="button"
                         onClick={() => startEdit(p)}
-                        className="rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800"
+                        className="rounded border border-[var(--border-strong)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-surface-hover)]"
                       >
                         Edit
                       </button>
@@ -236,7 +236,7 @@ export function ProductsPage() {
                           type="button"
                           disabled={deactivate.isPending}
                           onClick={() => deactivate.mutate(p.id)}
-                          className="rounded border border-rose-800 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-950/60 disabled:opacity-40"
+                          className="rounded border border-[var(--status-danger-border)] px-2.5 py-1 text-xs font-medium text-[var(--status-danger-ink)] hover:bg-[var(--status-danger-bg)] disabled:opacity-40"
                         >
                           Deactivate
                         </button>
@@ -250,14 +250,14 @@ export function ProductsPage() {
         </div>
       )}
 
-      <div className="flex items-center justify-between text-xs text-slate-400">
+      <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
         <span>{t('page')} {page} ({total})</span>
         <div className="flex gap-2">
           <button
             type="button"
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="rounded border border-slate-700 px-2.5 py-1 disabled:opacity-40"
+            className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40"
           >
             {t('previous')}
           </button>
@@ -265,7 +265,7 @@ export function ProductsPage() {
             type="button"
             disabled={page * 20 >= total}
             onClick={() => setPage((p) => p + 1)}
-            className="rounded border border-slate-700 px-2.5 py-1 disabled:opacity-40"
+            className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40"
           >
             {t('next')}
           </button>

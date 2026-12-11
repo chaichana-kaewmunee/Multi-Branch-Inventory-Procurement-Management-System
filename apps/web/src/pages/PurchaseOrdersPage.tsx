@@ -112,7 +112,7 @@ export function PurchaseOrdersPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-white">{t('navPurchaseOrders')}</h1>
+        <h1 className="text-xl font-semibold text-[var(--ink-primary)]">{t('navPurchaseOrders')}</h1>
         <div className="flex items-center gap-2">
           <select
             value={status}
@@ -120,7 +120,7 @@ export function PurchaseOrdersPage() {
               setStatus(e.target.value);
               setPage(1);
             }}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           >
             <option value="">{t('all')} — {t('status')}</option>
             <option value="draft">draft</option>
@@ -133,7 +133,7 @@ export function PurchaseOrdersPage() {
           <button
             type="button"
             onClick={() => setShowForm(true)}
-            className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+            className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)]"
           >
             + New PO
           </button>
@@ -141,23 +141,23 @@ export function PurchaseOrdersPage() {
       </div>
 
       {showForm && (
-        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:grid-cols-5">
-          <select value={supplierId || supplierList[0]?.id || ''} onChange={(e) => setSupplierId(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white">
+        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:grid-cols-5">
+          <select value={supplierId || supplierList[0]?.id || ''} onChange={(e) => setSupplierId(e.target.value)} className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]">
             {supplierList.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-          <select value={warehouseId || warehouseList[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white">
+          <select value={warehouseId || warehouseList[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)} className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]">
             {warehouseList.map((w) => <option key={w.id} value={w.id}>{w.code} — {w.name}</option>)}
           </select>
-          <select value={productId || productList[0]?.id || ''} onChange={(e) => setProductId(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white">
+          <select value={productId || productList[0]?.id || ''} onChange={(e) => setProductId(e.target.value)} className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]">
             {productList.map((p) => <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>)}
           </select>
-          <input type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Qty" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white" />
-          <input type="number" min="0" step="0.01" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder="Unit Cost" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white" />
+          <input type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Qty" className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]" />
+          <input type="number" min="0" step="0.01" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder="Unit Cost" className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]" />
           <div className="flex gap-2 sm:col-span-5">
-            <button type="submit" disabled={createPo.isPending} className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50">
+            <button type="submit" disabled={createPo.isPending} className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50">
               Create Draft PO
             </button>
-            <button type="button" onClick={() => setShowForm(false)} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800">
+            <button type="button" onClick={() => setShowForm(false)} className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)]">
               Cancel
             </button>
           </div>
@@ -165,7 +165,7 @@ export function PurchaseOrdersPage() {
       )}
 
       {actionError && (
-        <div className="rounded-lg border border-rose-800 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+        <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
           {actionError}
         </div>
       )}
@@ -177,9 +177,9 @@ export function PurchaseOrdersPage() {
       ) : items.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-800">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border-hairline)]">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 bg-slate-900/80 text-xs text-slate-400">
+            <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
               <tr>
                 <th className="px-4 py-2.5">Doc No</th>
                 <th className="px-4 py-2.5">{t('status')}</th>
@@ -187,14 +187,14 @@ export function PurchaseOrdersPage() {
                 <th className="px-4 py-2.5 text-right">{t('actions')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-[var(--border-hairline)]">
               {items.map((po) => (
-                <tr key={po.id} className="hover:bg-slate-900/40">
-                  <td className="px-4 py-2.5 font-mono text-xs text-emerald-300">{po.documentNo}</td>
+                <tr key={po.id} className="hover:bg-[var(--bg-surface-hover)]">
+                  <td className="px-4 py-2.5 font-mono text-xs text-[var(--accent-primary)] font-medium">{po.documentNo}</td>
                   <td className="px-4 py-2.5">
-                    <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-200">{po.status}</span>
+                    <span className="rounded-full bg-[var(--bg-surface-subtle)] px-2 py-0.5 text-xs text-[var(--ink-primary)]">{po.status}</span>
                   </td>
-                  <td className="px-4 py-2.5 text-xs text-slate-400">{new Date(po.createdAt).toLocaleDateString()}</td>
+                  <td className="px-4 py-2.5 text-xs text-[var(--ink-muted)]">{new Date(po.createdAt).toLocaleDateString()}</td>
                   <td className="px-4 py-2.5 text-right">
                     <div className="inline-flex gap-1.5">
                       {po.status === 'draft' && (
@@ -210,7 +210,7 @@ export function PurchaseOrdersPage() {
                         <button
                           type="button"
                           onClick={() => transition.mutate({ id: po.id, action: 'approve' })}
-                          className="rounded border border-emerald-700 px-2 py-0.5 text-xs text-emerald-300 hover:bg-emerald-950/60"
+                          className="rounded border border-[var(--status-success-border)] px-2.5 py-1 text-xs font-medium text-[var(--status-success-ink)] hover:bg-[var(--status-success-bg)]"
                         >
                           Approve
                         </button>
@@ -219,7 +219,7 @@ export function PurchaseOrdersPage() {
                         <button
                           type="button"
                           onClick={() => transition.mutate({ id: po.id, action: 'cancel' })}
-                          className="rounded border border-rose-800 px-2 py-0.5 text-xs text-rose-300 hover:bg-rose-950/60"
+                          className="rounded border border-[var(--status-danger-border)] px-2 py-0.5 text-xs text-[var(--status-danger-ink)] font-medium hover:bg-[var(--status-danger-bg)]"
                         >
                           Cancel
                         </button>
@@ -233,13 +233,13 @@ export function PurchaseOrdersPage() {
         </div>
       )}
 
-      <div className="flex items-center justify-between text-xs text-slate-400">
+      <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
         <span>{t('page')} {page} ({total})</span>
         <div className="flex gap-2">
-          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded border border-slate-700 px-2.5 py-1 disabled:opacity-40">
+          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40">
             {t('previous')}
           </button>
-          <button type="button" disabled={page * 20 >= total} onClick={() => setPage((p) => p + 1)} className="rounded border border-slate-700 px-2.5 py-1 disabled:opacity-40">
+          <button type="button" disabled={page * 20 >= total} onClick={() => setPage((p) => p + 1)} className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40">
             {t('next')}
           </button>
         </div>

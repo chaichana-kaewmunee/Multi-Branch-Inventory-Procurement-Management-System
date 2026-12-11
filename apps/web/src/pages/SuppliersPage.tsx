@@ -100,49 +100,49 @@ export function SuppliersPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-white">{t('navSuppliers')}</h1>
+        <h1 className="text-xl font-semibold text-[var(--ink-primary)]">{t('navSuppliers')}</h1>
         <button
           type="button"
           onClick={startCreate}
-          className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+          className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)]"
         >
           + New Supplier
         </button>
       </div>
 
       {showForm && (
-        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:grid-cols-3">
+        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:grid-cols-3">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Supplier name *"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           />
           <input
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Email"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           />
           <input
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="Phone"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           />
           <div className="flex gap-2 sm:col-span-3">
             <button
               type="submit"
               disabled={save.isPending}
-              className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
             >
               {editingId ? 'Save Changes' : 'Create'}
             </button>
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+              className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)]"
             >
               Cancel
             </button>
@@ -151,7 +151,7 @@ export function SuppliersPage() {
       )}
 
       {actionError && (
-        <div className="rounded-lg border border-rose-800 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+        <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
           {actionError}
         </div>
       )}
@@ -163,9 +163,9 @@ export function SuppliersPage() {
       ) : items.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-800">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border-hairline)]">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 bg-slate-900/80 text-xs text-slate-400">
+            <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
               <tr>
                 <th className="px-4 py-2.5">{t('navSuppliers')}</th>
                 <th className="px-4 py-2.5">{t('email')}</th>
@@ -174,16 +174,16 @@ export function SuppliersPage() {
                 <th className="px-4 py-2.5 text-right">{t('actions')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-[var(--border-hairline)]">
               {items.map((s) => (
-                <tr key={s.id} className="hover:bg-slate-900/40">
-                  <td className="px-4 py-2.5 font-medium text-white">{s.name}</td>
-                  <td className="px-4 py-2.5 text-slate-300">{s.email ?? '—'}</td>
-                  <td className="px-4 py-2.5 text-slate-300">{s.phone ?? '—'}</td>
+                <tr key={s.id} className="hover:bg-[var(--bg-surface-hover)]">
+                  <td className="px-4 py-2.5 font-medium text-[var(--ink-primary)]">{s.name}</td>
+                  <td className="px-4 py-2.5 text-[var(--ink-muted)]">{s.email ?? '—'}</td>
+                  <td className="px-4 py-2.5 text-[var(--ink-muted)]">{s.phone ?? '—'}</td>
                   <td className="px-4 py-2.5">
                     <span
                       className={`rounded-full px-2 py-0.5 text-xs ${
-                        s.isActive ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'
+                        s.isActive ? 'border border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-ink)] font-medium' : 'bg-[var(--bg-surface-subtle)] text-[var(--ink-muted)]'
                       }`}
                     >
                       {s.isActive ? 'active' : 'inactive'}
@@ -194,7 +194,7 @@ export function SuppliersPage() {
                       <button
                         type="button"
                         onClick={() => startEdit(s)}
-                        className="rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800"
+                        className="rounded border border-[var(--border-strong)] px-2.5 py-1 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-surface-hover)]"
                       >
                         Edit
                       </button>
@@ -203,7 +203,7 @@ export function SuppliersPage() {
                           type="button"
                           disabled={deactivate.isPending}
                           onClick={() => deactivate.mutate(s.id)}
-                          className="rounded border border-rose-800 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-950/60 disabled:opacity-40"
+                          className="rounded border border-[var(--status-danger-border)] px-2.5 py-1 text-xs font-medium text-[var(--status-danger-ink)] hover:bg-[var(--status-danger-bg)] disabled:opacity-40"
                         >
                           Deactivate
                         </button>

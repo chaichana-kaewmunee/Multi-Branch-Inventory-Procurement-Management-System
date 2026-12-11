@@ -20,6 +20,8 @@ if (!regRes.ok) {
 const [user] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email));
 if (!user) throw new Error('Registered user not found');
 
+await db.update(schema.users).set({ status: 'active' }).where(eq(schema.users.id, user.id));
+
 const [org] = await db
   .insert(schema.organizations)
   .values({ name: `E2E Org ${run}`, slug: `e2e-org-${run}` })

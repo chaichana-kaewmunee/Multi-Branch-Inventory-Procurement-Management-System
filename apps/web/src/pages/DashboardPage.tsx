@@ -53,19 +53,22 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold text-white">{t('navDashboard')}</h1>
+      <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navDashboard')}</h1>
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
         {cards.map((c) => (
-          <div key={c.label} className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-            <div className="text-xs text-slate-400">{c.label}</div>
-            <div className="mt-2 text-2xl font-bold text-white">{c.value}</div>
+          <div
+            key={c.label}
+            className="rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
+          >
+            <div className="text-xs font-medium text-[var(--ink-muted)]">{c.label}</div>
+            <div className="sf-tabular mt-2 text-2xl font-bold text-[var(--ink-primary)]">{c.value}</div>
           </div>
         ))}
       </div>
 
       <section className="space-y-3">
-        <h2 className="text-base font-semibold text-slate-200">{t('lowStockTitle')}</h2>
+        <h2 className="text-[var(--text-section)] font-semibold text-[var(--ink-primary)]">{t('lowStockTitle')}</h2>
         {lowStock.isLoading ? (
           <LoadingState />
         ) : lowStock.isError ? (
@@ -73,9 +76,9 @@ export function DashboardPage() {
         ) : !lowStock.data || lowStock.data.items.length === 0 ? (
           <EmptyState />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-800">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 bg-slate-900/80 text-xs text-slate-400">
+          <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+            <table className="w-full text-left text-[var(--text-table)]">
+              <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs font-medium text-[var(--ink-muted)]">
                 <tr>
                   <th className="px-4 py-2.5">{t('warehouse')}</th>
                   <th className="px-4 py-2.5">{t('sku')}</th>
@@ -83,15 +86,17 @@ export function DashboardPage() {
                   <th className="px-4 py-2.5 text-right">{t('quantity')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-[var(--border-hairline)]">
                 {lowStock.data.items.map((item) => (
-                  <tr key={`${item.warehouseId}:${item.productId}`} className="hover:bg-slate-900/40">
-                    <td className="px-4 py-2.5 text-slate-300">
+                  <tr key={`${item.warehouseId}:${item.productId}`} className="hover:bg-[var(--bg-surface-hover)]">
+                    <td className="px-4 py-2.5 text-[var(--ink-muted)]">
                       {item.warehouseCode} — {item.warehouseName}
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-xs text-emerald-300">{item.sku}</td>
-                    <td className="px-4 py-2.5 text-white">{item.productName}</td>
-                    <td className="px-4 py-2.5 text-right font-mono text-amber-300">{item.quantity}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs font-medium text-[var(--accent-primary)]">{item.sku}</td>
+                    <td className="px-4 py-2.5 font-medium text-[var(--ink-primary)]">{item.productName}</td>
+                    <td className="sf-tabular px-4 py-2.5 text-right font-mono font-semibold text-[var(--status-warning-ink)]">
+                      {item.quantity}
+                    </td>
                   </tr>
                 ))}
               </tbody>

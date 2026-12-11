@@ -3,11 +3,12 @@
  * logout and session revocation. Route handlers stay thin and call these.
  * Errors are domain-level and never reveal whether an email exists (I4).
  */
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '@stockflow/database';
 import { hashPassword, verifyPassword, generateToken, hashToken } from './crypto.js';
 import { env } from '../env.js';
 import { AuditService } from '../inventory/audit.js';
+import { sendAccountApprovedEmail } from '../notifications/email.js';
 
 function sessionSecret(): string {
   return env.sessionSecret;
@@ -21,7 +22,7 @@ export const LOCKOUT_MS = 15 * 60 * 1000;
 export class AuthError extends Error {
   constructor(
     public readonly status: number,
-    public readonly code: 'VALIDATION_ERROR' | 'UNAUTHORIZED' | 'CONFLICT' | 'RATE_LIMITED',
+    public readonly code: 'VALIDATION_ERROR' | 'UNAUTHORIZED' | 'FORBIDDEN' | 'CONFLICT' | 'RATE_LIMITED' | 'NOT_FOUND',
     message: string,
   ) {
     super(message);
@@ -63,8 +64,8 @@ export async function registerUser(input: {
 
   const [user] = await db
     .insert(schema.users)
-    .values({ email, passwordHash, displayName: input.displayName.trim() })
-    .returning({ id: schema.users.id });
+    .values({ email, passwordHash, displayName: input.displayName.trim(), status: 'pending' })
+    .returning({ id: schema.users.id, status: schema.users.status });
   if (!user) throw new Error('insert returned no user');
   return { userId: user.id };
 }
@@ -99,6 +100,13 @@ export async function login(input: {
         .where(eq(schema.users.id, user.id));
     }
     throw new AuthError(401, 'UNAUTHORIZED', INVALID_CREDENTIALS);
+  }
+
+  if (user.status === 'pending') {
+    throw new AuthError(403, 'FORBIDDEN', 'บัญชีของคุณอยู่ระหว่างรออนุมัติจากผู้ดูแลระบบ');
+  }
+  if (user.status === 'rejected') {
+    throw new AuthError(403, 'FORBIDDEN', 'บัญชีของคุณถูกปฏิเสธการใช้งาน');
   }
 
   await db
@@ -232,6 +240,171 @@ export async function listSessions(userId: string) {
     .from(schema.sessions)
     .where(eq(schema.sessions.userId, userId))
     .orderBy(schema.sessions.createdAt);
+}
+
+export async function listUsers(statusFilter?: 'pending' | 'active' | 'rejected') {
+  const db = getDb();
+  const baseQuery = db
+    .select({
+      id: schema.users.id,
+      email: schema.users.email,
+      displayName: schema.users.displayName,
+      status: schema.users.status,
+      approvedBy: schema.users.approvedBy,
+      approvedAt: schema.users.approvedAt,
+      createdAt: schema.users.createdAt,
+    })
+    .from(schema.users);
+
+  if (statusFilter) {
+    return baseQuery.where(eq(schema.users.status, statusFilter)).orderBy(desc(schema.users.createdAt));
+  }
+  return baseQuery.orderBy(desc(schema.users.createdAt));
+}
+
+export async function approveUser(input: {
+  targetUserId: string;
+  adminUserId: string;
+  organizationId: string;
+}) {
+  const db = getDb();
+  const result = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        id: schema.users.id,
+        email: schema.users.email,
+        displayName: schema.users.displayName,
+        status: schema.users.status,
+      })
+      .from(schema.users)
+      .where(eq(schema.users.id, input.targetUserId));
+
+    if (!existing) {
+      throw new AuthError(404, 'NOT_FOUND', 'User not found');
+    }
+    if (existing.status === 'active') {
+      throw new AuthError(409, 'CONFLICT', 'User is already active');
+    }
+
+    const now = new Date();
+    const [updated] = await tx
+      .update(schema.users)
+      .set({ status: 'active', approvedBy: input.adminUserId, approvedAt: now })
+      .where(eq(schema.users.id, input.targetUserId))
+      .returning({
+        id: schema.users.id,
+        email: schema.users.email,
+        displayName: schema.users.displayName,
+        status: schema.users.status,
+        approvedAt: schema.users.approvedAt,
+      });
+
+    // Ensure the approved user has a membership in the approving admin's organization with default 'staff' role
+    const [existingMembership] = await tx
+      .select({ id: schema.memberships.id })
+      .from(schema.memberships)
+      .where(
+        and(
+          eq(schema.memberships.organizationId, input.organizationId),
+          eq(schema.memberships.userId, input.targetUserId),
+        ),
+      );
+
+    if (!existingMembership) {
+      const [membership] = await tx
+        .insert(schema.memberships)
+        .values({
+          organizationId: input.organizationId,
+          userId: input.targetUserId,
+          status: 'active',
+          isDefault: true,
+        })
+        .returning({ id: schema.memberships.id });
+
+      const [staffRole] = await tx
+        .select({ id: schema.roles.id })
+        .from(schema.roles)
+        .where(and(isNull(schema.roles.organizationId), eq(schema.roles.name, 'staff')));
+
+      if (membership && staffRole) {
+        await tx
+          .insert(schema.membershipRoles)
+          .values({ membershipId: membership.id, roleId: staffRole.id })
+          .onConflictDoNothing();
+      }
+    }
+
+    await new AuditService().log(
+      {
+        organizationId: input.organizationId,
+        userId: input.adminUserId,
+        action: 'user.approved',
+        entityType: 'user',
+        entityId: input.targetUserId,
+        metadata: { status: 'active', email: existing.email },
+      },
+      tx,
+    );
+
+    return updated!;
+  });
+
+  // Send approval notification email (non-blocking if provider fails, but logged)
+  let emailSent = false;
+  try {
+    const mail = await sendAccountApprovedEmail({
+      to: result.email,
+      displayName: result.displayName,
+    });
+    emailSent = mail.delivered;
+  } catch (err) {
+    console.error('[email] failed to send approval email:', err);
+  }
+
+  return { ...result, emailSent };
+}
+
+export async function rejectUser(input: {
+  targetUserId: string;
+  adminUserId: string;
+  organizationId: string;
+}) {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ id: schema.users.id, email: schema.users.email, status: schema.users.status })
+      .from(schema.users)
+      .where(eq(schema.users.id, input.targetUserId));
+
+    if (!existing) {
+      throw new AuthError(404, 'NOT_FOUND', 'User not found');
+    }
+
+    const [updated] = await tx
+      .update(schema.users)
+      .set({ status: 'rejected' })
+      .where(eq(schema.users.id, input.targetUserId))
+      .returning({
+        id: schema.users.id,
+        email: schema.users.email,
+        displayName: schema.users.displayName,
+        status: schema.users.status,
+      });
+
+    await new AuditService().log(
+      {
+        organizationId: input.organizationId,
+        userId: input.adminUserId,
+        action: 'user.rejected',
+        entityType: 'user',
+        entityId: input.targetUserId,
+        metadata: { status: 'rejected', email: existing.email },
+      },
+      tx,
+    );
+
+    return updated!;
+  });
 }
 
 /** A real Argon2id hash of a random value, computed once, to equalize login timing. */

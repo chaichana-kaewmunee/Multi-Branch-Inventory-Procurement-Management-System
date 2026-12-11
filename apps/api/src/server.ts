@@ -12,6 +12,7 @@ import { transferRoutes } from './routes/transfers.js';
 import { stockCountRoutes } from './routes/stock-counts.js';
 import { reportRoutes } from './routes/reports.js';
 import { auditRoutes } from './routes/audit.js';
+import { userApprovalRoutes } from './routes/users.js';
 import { AuthError } from './auth/service.js';
 
 const app = new Elysia()
@@ -26,6 +27,7 @@ const app = new Elysia()
   .use(stockCountRoutes)
   .use(reportRoutes)
   .use(auditRoutes)
+  .use(userApprovalRoutes)
   .get('/api/v1', () => ({ success: true, data: { service: 'stockflow-api', version: 'v1' } }))
   .onError(({ code, error, set }) => {
     if (error instanceof AuthError) {

@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { Button, Input } from '../components/ui';
+import { ThemeToggle } from '../components/layout/ThemeToggle';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { hydrateAuth } from '../lib/auth';
 import { useI18nStore, useT } from '../lib/i18n';
@@ -43,65 +45,60 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 text-slate-100">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-xl">
-        <div className="mb-6 flex items-center justify-between">
+    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 text-[var(--ink-primary)]">
+      <div className="w-full max-w-sm rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
+        <div className="mb-6 flex items-start justify-between gap-2">
           <div>
-            <h1 className="text-lg font-bold tracking-wider text-emerald-400">{t('appTitle')}</h1>
-            <p className="text-xs text-slate-400">{t('loginSubtitle')}</p>
+            <h1 className="text-lg font-bold tracking-wide text-[var(--accent-primary)]">{t('appTitle')}</h1>
+            <p className="mt-0.5 text-xs text-[var(--ink-muted)]">{t('loginSubtitle')}</p>
           </div>
-          <button
-            type="button"
-            onClick={toggleLocale}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800"
-          >
-            {locale.toUpperCase()}
-          </button>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <Button variant="secondary" size="sm" onClick={toggleLocale}>
+              {locale.toUpperCase()}
+            </Button>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300" htmlFor="login-email">
-              {t('email')}
-            </label>
-            <input
-              id="login-email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
-              placeholder="manager@stockflow.local"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300" htmlFor="login-password">
-              {t('password')}
-            </label>
-            <input
-              id="login-password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
+          <Input
+            id="login-email"
+            type="email"
+            autoComplete="email"
+            label={t('email')}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="owner@stockflow.local"
+          />
+          <Input
+            id="login-password"
+            type="password"
+            autoComplete="current-password"
+            label={t('password')}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
 
           {error && (
-            <div className="rounded-lg border border-rose-800 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+            <div
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
+            >
               {error}
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
-          >
-            {submitting ? t('signingIn') : t('signIn')}
-          </button>
+          <Button type="submit" loading={submitting} className="w-full">
+            {t('signIn')}
+          </Button>
         </form>
+
+        <p className="mt-4 text-center text-xs text-[var(--ink-muted)]">
+          {t('noAccount')}{' '}
+          <Link to="/register" className="font-medium text-[var(--accent-primary)] hover:underline">
+            {t('createAccount')}
+          </Link>
+        </p>
       </div>
     </div>
   );

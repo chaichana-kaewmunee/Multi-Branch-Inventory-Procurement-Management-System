@@ -43,10 +43,10 @@ export function GoodsReceiptsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold text-white">{t('navGoodsReceipts')}</h1>
+      <h1 className="text-xl font-semibold text-[var(--ink-primary)]">{t('navGoodsReceipts')}</h1>
 
       {actionError && (
-        <div className="rounded-lg border border-rose-800 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+        <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
           {actionError}
         </div>
       )}
@@ -58,9 +58,9 @@ export function GoodsReceiptsPage() {
       ) : items.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-800">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border-hairline)]">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 bg-slate-900/80 text-xs text-slate-400">
+            <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
               <tr>
                 <th className="px-4 py-2.5">Doc No</th>
                 <th className="px-4 py-2.5">{t('status')}</th>
@@ -68,28 +68,28 @@ export function GoodsReceiptsPage() {
                 <th className="px-4 py-2.5 text-right">{t('actions')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-[var(--border-hairline)]">
               {items.map((g) => (
-                <tr key={g.id} className="hover:bg-slate-900/40">
-                  <td className="px-4 py-2.5 font-mono text-xs text-emerald-300">{g.documentNo}</td>
+                <tr key={g.id} className="hover:bg-[var(--bg-surface-hover)]">
+                  <td className="px-4 py-2.5 font-mono text-xs text-[var(--accent-primary)] font-medium">{g.documentNo}</td>
                   <td className="px-4 py-2.5">
-                    <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-200">{g.status}</span>
+                    <span className="rounded-full bg-[var(--bg-surface-subtle)] px-2 py-0.5 text-xs text-[var(--ink-primary)]">{g.status}</span>
                   </td>
-                  <td className="px-4 py-2.5 text-xs text-slate-400">{new Date(g.receivedAt).toLocaleDateString()}</td>
+                  <td className="px-4 py-2.5 text-xs text-[var(--ink-muted)]">{new Date(g.receivedAt).toLocaleDateString()}</td>
                   <td className="px-4 py-2.5 text-right">
                     {g.status === 'recorded' && (
                       <div className="inline-flex gap-1.5">
                         <button
                           type="button"
                           onClick={() => action.mutate({ id: g.id, op: 'post' })}
-                          className="rounded border border-emerald-700 px-2 py-0.5 text-xs text-emerald-300 hover:bg-emerald-950/60"
+                          className="rounded border border-[var(--status-success-border)] px-2.5 py-1 text-xs font-medium text-[var(--status-success-ink)] hover:bg-[var(--status-success-bg)]"
                         >
                           Post
                         </button>
                         <button
                           type="button"
                           onClick={() => action.mutate({ id: g.id, op: 'cancel' })}
-                          className="rounded border border-rose-800 px-2 py-0.5 text-xs text-rose-300 hover:bg-rose-950/60"
+                          className="rounded border border-[var(--status-danger-border)] px-2 py-0.5 text-xs text-[var(--status-danger-ink)] font-medium hover:bg-[var(--status-danger-bg)]"
                         >
                           Cancel
                         </button>
@@ -103,13 +103,13 @@ export function GoodsReceiptsPage() {
         </div>
       )}
 
-      <div className="flex items-center justify-between text-xs text-slate-400">
+      <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
         <span>{t('page')} {page} ({total})</span>
         <div className="flex gap-2">
-          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded border border-slate-700 px-2.5 py-1 disabled:opacity-40">
+          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40">
             {t('previous')}
           </button>
-          <button type="button" disabled={page * 20 >= total} onClick={() => setPage((p) => p + 1)} className="rounded border border-slate-700 px-2.5 py-1 disabled:opacity-40">
+          <button type="button" disabled={page * 20 >= total} onClick={() => setPage((p) => p + 1)} className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40">
             {t('next')}
           </button>
         </div>

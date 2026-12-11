@@ -12,10 +12,13 @@ import { GoodsReceiptsPage } from './pages/GoodsReceiptsPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProductsPage } from './pages/ProductsPage';
 import { PurchaseOrdersPage } from './pages/PurchaseOrdersPage';
+import { RegisterPage } from './pages/RegisterPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { SessionsPage } from './pages/SessionsPage';
 import { StockCountsPage } from './pages/StockCountsPage';
 import { SuppliersPage } from './pages/SuppliersPage';
 import { TransfersPage } from './pages/TransfersPage';
+import { UsersApprovalPage } from './pages/UsersApprovalPage';
 import { WarehousesPage } from './pages/WarehousesPage';
 
 const queryClient = new QueryClient({
@@ -33,7 +36,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
 
   if (!hydrated) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] p-6">
         <LoadingState />
       </div>
     );
@@ -48,6 +51,10 @@ const router = createBrowserRouter([
   {
     path: '/login',
     element: <LoginPage />,
+  },
+  {
+    path: '/register',
+    element: <RegisterPage />,
   },
   {
     path: '/',
@@ -66,6 +73,8 @@ const router = createBrowserRouter([
       { path: 'transfers', element: <TransfersPage /> },
       { path: 'stock-counts', element: <StockCountsPage /> },
       { path: 'reports', element: <ReportsPage /> },
+      { path: 'settings/users', element: <UsersApprovalPage /> },
+      { path: 'settings/sessions', element: <SessionsPage /> },
     ],
   },
 ]);

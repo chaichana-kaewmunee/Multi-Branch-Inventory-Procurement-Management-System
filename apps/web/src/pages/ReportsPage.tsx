@@ -120,17 +120,17 @@ export function ReportsPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-white">{t('navReports')}</h1>
+        <h1 className="text-xl font-semibold text-[var(--ink-primary)]">{t('navReports')}</h1>
         <button
           type="button"
           onClick={handleExportCsv}
-          className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+          className="rounded-lg bg-[var(--accent-primary)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)]"
         >
           {t('exportCsv')}
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-hairline)] pb-3">
         {tabs.map((item) => (
           <button
             key={item.id}
@@ -141,8 +141,8 @@ export function ReportsPage() {
             }}
             className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
               tab === item.id
-                ? 'bg-emerald-500/20 text-emerald-300'
-                : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] font-semibold'
+                : 'bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)]'
             }`}
           >
             {item.label}
@@ -156,7 +156,7 @@ export function ReportsPage() {
               setWarehouseId(e.target.value);
               setPage(1);
             }}
-            className="ml-auto rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200"
+            className="ml-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           >
             <option value="">{t('all')} — {t('warehouse')}</option>
             {(warehouses.data ?? []).map((w) => (
@@ -169,12 +169,12 @@ export function ReportsPage() {
       </div>
 
       {tab === 'valuation' && report.data?.summary && (
-        <div className="flex gap-4 text-xs text-slate-300">
-          <div className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2">
-            {t('kpiTotalStockUnits')}: <span className="font-mono text-white">{report.data.summary.totalUnits}</span>
+        <div className="flex gap-4 text-xs text-[var(--ink-muted)]">
+          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2">
+            {t('kpiTotalStockUnits')}: <span className="font-mono text-[var(--ink-primary)]">{report.data.summary.totalUnits}</span>
           </div>
-          <div className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2">
-            {t('totalValue')}: <span className="font-mono text-emerald-300">{report.data.summary.totalValue}</span>
+          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2">
+            {t('totalValue')}: <span className="font-mono text-[var(--accent-primary)] font-medium">{report.data.summary.totalValue}</span>
           </div>
         </div>
       )}
@@ -186,10 +186,10 @@ export function ReportsPage() {
       ) : items.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-800">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border-hairline)]">
           {tab === 'valuation' && (
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 bg-slate-900/80 text-xs text-slate-400">
+              <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
                 <tr>
                   <th className="px-4 py-2.5">{t('warehouse')}</th>
                   <th className="px-4 py-2.5">{t('sku')}</th>
@@ -199,15 +199,15 @@ export function ReportsPage() {
                   <th className="px-4 py-2.5 text-right">{t('totalValue')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-[var(--border-hairline)]">
                 {(items as unknown as ValuationRow[]).map((r) => (
                   <tr key={`${r.warehouseId}:${r.productId}`}>
-                    <td className="px-4 py-2 text-slate-300">{r.warehouseCode}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-emerald-300">{r.sku}</td>
-                    <td className="px-4 py-2 text-white">{r.productName}</td>
+                    <td className="px-4 py-2 text-[var(--ink-muted)]">{r.warehouseCode}</td>
+                    <td className="px-4 py-2 font-mono text-xs text-[var(--accent-primary)] font-medium">{r.sku}</td>
+                    <td className="px-4 py-2 text-[var(--ink-primary)]">{r.productName}</td>
                     <td className="px-4 py-2 text-right font-mono">{r.quantity}</td>
                     <td className="px-4 py-2 text-right font-mono">{r.unitCost}</td>
-                    <td className="px-4 py-2 text-right font-mono text-emerald-300">{r.totalValue}</td>
+                    <td className="px-4 py-2 text-right font-mono text-[var(--accent-primary)] font-medium">{r.totalValue}</td>
                   </tr>
                 ))}
               </tbody>
@@ -216,7 +216,7 @@ export function ReportsPage() {
 
           {tab === 'movements' && (
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 bg-slate-900/80 text-xs text-slate-400">
+              <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
                 <tr>
                   <th className="px-4 py-2.5">Time</th>
                   <th className="px-4 py-2.5">{t('warehouse')}</th>
@@ -225,13 +225,13 @@ export function ReportsPage() {
                   <th className="px-4 py-2.5 text-right">{t('quantity')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-[var(--border-hairline)]">
                 {(items as unknown as MovementRow[]).map((r) => (
                   <tr key={r.id}>
-                    <td className="px-4 py-2 text-xs text-slate-400">{new Date(r.createdAt).toLocaleString()}</td>
-                    <td className="px-4 py-2 text-slate-300">{r.warehouseCode}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-emerald-300">{r.sku}</td>
-                    <td className="px-4 py-2 text-slate-200">{r.movementType}</td>
+                    <td className="px-4 py-2 text-xs text-[var(--ink-muted)]">{new Date(r.createdAt).toLocaleString()}</td>
+                    <td className="px-4 py-2 text-[var(--ink-muted)]">{r.warehouseCode}</td>
+                    <td className="px-4 py-2 font-mono text-xs text-[var(--accent-primary)] font-medium">{r.sku}</td>
+                    <td className="px-4 py-2 text-[var(--ink-primary)]">{r.movementType}</td>
                     <td className="px-4 py-2 text-right font-mono">{r.quantity}</td>
                   </tr>
                 ))}
@@ -241,7 +241,7 @@ export function ReportsPage() {
 
           {tab === 'purchases' && (
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 bg-slate-900/80 text-xs text-slate-400">
+              <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
                 <tr>
                   <th className="px-4 py-2.5">{t('navSuppliers')}</th>
                   <th className="px-4 py-2.5 text-right">POs</th>
@@ -250,14 +250,14 @@ export function ReportsPage() {
                   <th className="px-4 py-2.5 text-right">{t('totalValue')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-[var(--border-hairline)]">
                 {(items as unknown as PurchaseSummaryRow[]).map((r) => (
                   <tr key={r.supplierId}>
-                    <td className="px-4 py-2 text-white">{r.supplierName}</td>
+                    <td className="px-4 py-2 text-[var(--ink-primary)]">{r.supplierName}</td>
                     <td className="px-4 py-2 text-right font-mono">{r.poCount}</td>
                     <td className="px-4 py-2 text-right font-mono">{r.openPoCount}</td>
                     <td className="px-4 py-2 text-right font-mono">{r.receivedPoCount}</td>
-                    <td className="px-4 py-2 text-right font-mono text-emerald-300">{r.totalAmount}</td>
+                    <td className="px-4 py-2 text-right font-mono text-[var(--accent-primary)] font-medium">{r.totalAmount}</td>
                   </tr>
                 ))}
               </tbody>
@@ -266,7 +266,7 @@ export function ReportsPage() {
 
           {tab === 'aging' && (
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 bg-slate-900/80 text-xs text-slate-400">
+              <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
                 <tr>
                   <th className="px-4 py-2.5">{t('warehouse')}</th>
                   <th className="px-4 py-2.5">{t('sku')}</th>
@@ -276,15 +276,15 @@ export function ReportsPage() {
                   <th className="px-4 py-2.5">Bucket</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-[var(--border-hairline)]">
                 {(items as unknown as AgingRow[]).map((r) => (
                   <tr key={`${r.warehouseId}:${r.productId}`}>
-                    <td className="px-4 py-2 text-slate-300">{r.warehouseCode}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-emerald-300">{r.sku}</td>
-                    <td className="px-4 py-2 text-white">{r.productName}</td>
+                    <td className="px-4 py-2 text-[var(--ink-muted)]">{r.warehouseCode}</td>
+                    <td className="px-4 py-2 font-mono text-xs text-[var(--accent-primary)] font-medium">{r.sku}</td>
+                    <td className="px-4 py-2 text-[var(--ink-primary)]">{r.productName}</td>
                     <td className="px-4 py-2 text-right font-mono">{r.quantity}</td>
                     <td className="px-4 py-2 text-right font-mono">{r.ageDays}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-amber-300">{r.bucket}</td>
+                    <td className="px-4 py-2 font-mono text-xs text-[var(--status-warning-ink)] font-medium">{r.bucket}</td>
                   </tr>
                 ))}
               </tbody>
@@ -293,7 +293,7 @@ export function ReportsPage() {
 
           {tab === 'low-stock' && (
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 bg-slate-900/80 text-xs text-slate-400">
+              <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
                 <tr>
                   <th className="px-4 py-2.5">{t('warehouse')}</th>
                   <th className="px-4 py-2.5">{t('sku')}</th>
@@ -301,13 +301,13 @@ export function ReportsPage() {
                   <th className="px-4 py-2.5 text-right">{t('quantity')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-[var(--border-hairline)]">
                 {(items as unknown as LowStockRow[]).map((r) => (
                   <tr key={`${r.warehouseId}:${r.productId}`}>
-                    <td className="px-4 py-2 text-slate-300">{r.warehouseCode} — {r.warehouseName}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-emerald-300">{r.sku}</td>
-                    <td className="px-4 py-2 text-white">{r.productName}</td>
-                    <td className="px-4 py-2 text-right font-mono text-amber-300">{r.quantity}</td>
+                    <td className="px-4 py-2 text-[var(--ink-muted)]">{r.warehouseCode} — {r.warehouseName}</td>
+                    <td className="px-4 py-2 font-mono text-xs text-[var(--accent-primary)] font-medium">{r.sku}</td>
+                    <td className="px-4 py-2 text-[var(--ink-primary)]">{r.productName}</td>
+                    <td className="px-4 py-2 text-right font-mono text-[var(--status-warning-ink)] font-medium">{r.quantity}</td>
                   </tr>
                 ))}
               </tbody>
@@ -316,14 +316,14 @@ export function ReportsPage() {
         </div>
       )}
 
-      <div className="flex items-center justify-between text-xs text-slate-400">
+      <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
         <span>{t('page')} {page} ({total})</span>
         <div className="flex gap-2">
           <button
             type="button"
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="rounded border border-slate-700 px-2.5 py-1 disabled:opacity-40"
+            className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40"
           >
             {t('previous')}
           </button>
@@ -331,7 +331,7 @@ export function ReportsPage() {
             type="button"
             disabled={page * 20 >= total}
             onClick={() => setPage((p) => p + 1)}
-            className="rounded border border-slate-700 px-2.5 py-1 disabled:opacity-40"
+            className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40"
           >
             {t('next')}
           </button>

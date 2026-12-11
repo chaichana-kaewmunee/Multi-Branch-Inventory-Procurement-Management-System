@@ -1,6 +1,8 @@
 /* STOCKFLOW — Ledger Daylight Design Tokens */
 
 :root {
+  color-scheme: light;
+
   /* Core Surfaces & Canvas */
   --bg-canvas: #f6f7f9;
   --bg-surface: #ffffff;
@@ -72,6 +74,55 @@
 
   /* Focus Ring */
   --focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px #1d4ed8;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Core Surfaces & Canvas */
+  --bg-canvas: #0b1120;
+  --bg-surface: #111827;
+  --bg-surface-subtle: #1e293b;
+  --bg-surface-hover: #263244;
+
+  /* Typography Ink */
+  --ink-primary: #f8fafc;
+  --ink-muted: #94a3b8;
+  --ink-subtle: #64748b;
+  --ink-on-accent: #ffffff;
+
+  /* Structural Borders */
+  --border-hairline: #263244;
+  --border-strong: #334155;
+
+  /* Primary Operational Accent */
+  --accent-primary: #3b82f6;
+  --accent-primary-hover: #60a5fa;
+  --accent-primary-soft: rgba(59, 130, 246, 0.16);
+
+  /* Workflow Status Semantics */
+  --status-neutral-bg: #1e293b;
+  --status-neutral-ink: #cbd5e1;
+  --status-neutral-border: #334155;
+
+  --status-info-bg: rgba(59, 130, 246, 0.16);
+  --status-info-ink: #93c5fd;
+  --status-info-border: rgba(59, 130, 246, 0.35);
+
+  --status-success-bg: rgba(16, 185, 129, 0.16);
+  --status-success-ink: #6ee7b7;
+  --status-success-border: rgba(16, 185, 129, 0.35);
+
+  --status-warning-bg: rgba(245, 158, 11, 0.16);
+  --status-warning-ink: #fcd34d;
+  --status-warning-border: rgba(245, 158, 11, 0.35);
+
+  --status-danger-bg: rgba(239, 68, 68, 0.16);
+  --status-danger-ink: #fca5a5;
+  --status-danger-border: rgba(239, 68, 68, 0.35);
+
+  --shadow-overlay: 0 8px 24px -4px rgba(0, 0, 0, 0.45), 0 2px 6px -1px rgba(0, 0, 0, 0.3);
+  --focus-ring: 0 0 0 2px #0b1120, 0 0 0 4px #60a5fa;
 }
 
 @layer base {

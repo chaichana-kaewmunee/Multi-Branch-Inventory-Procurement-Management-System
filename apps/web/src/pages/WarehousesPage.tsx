@@ -84,25 +84,25 @@ export function WarehousesPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-white">{t('navWarehouses')}</h1>
+        <h1 className="text-xl font-semibold text-[var(--ink-primary)]">{t('navWarehouses')}</h1>
         <button
           type="button"
           onClick={() => {
             setBranchId(branches.data?.[0]?.id ?? '');
             setShowForm(true);
           }}
-          className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+          className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)]"
         >
           + New Warehouse
         </button>
       </div>
 
       {showForm && (
-        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:grid-cols-3">
+        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:grid-cols-3">
           <select
             value={branchId || branches.data?.[0]?.id || ''}
             onChange={(e) => setBranchId(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           >
             {(branches.data ?? []).map((b) => (
               <option key={b.id} value={b.id}>
@@ -114,26 +114,26 @@ export function WarehousesPage() {
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="Code (e.g. WH-02) *"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           />
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Warehouse name *"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           />
           <div className="flex gap-2 sm:col-span-3">
             <button
               type="submit"
               disabled={create.isPending}
-              className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
             >
               Create
             </button>
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+              className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)]"
             >
               Cancel
             </button>
@@ -142,7 +142,7 @@ export function WarehousesPage() {
       )}
 
       {actionError && (
-        <div className="rounded-lg border border-rose-800 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+        <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
           {actionError}
         </div>
       )}
@@ -154,9 +154,9 @@ export function WarehousesPage() {
       ) : items.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-800">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border-hairline)]">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 bg-slate-900/80 text-xs text-slate-400">
+            <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
               <tr>
                 <th className="px-4 py-2.5">Code</th>
                 <th className="px-4 py-2.5">{t('warehouse')}</th>
@@ -164,15 +164,15 @@ export function WarehousesPage() {
                 <th className="px-4 py-2.5 text-right">{t('actions')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-[var(--border-hairline)]">
               {items.map((w) => (
-                <tr key={w.id} className="hover:bg-slate-900/40">
-                  <td className="px-4 py-2.5 font-mono text-xs text-emerald-300">{w.code}</td>
-                  <td className="px-4 py-2.5 text-white">{w.name}</td>
+                <tr key={w.id} className="hover:bg-[var(--bg-surface-hover)]">
+                  <td className="px-4 py-2.5 font-mono text-xs text-[var(--accent-primary)] font-medium">{w.code}</td>
+                  <td className="px-4 py-2.5 text-[var(--ink-primary)]">{w.name}</td>
                   <td className="px-4 py-2.5">
                     <span
                       className={`rounded-full px-2 py-0.5 text-xs ${
-                        w.isActive ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'
+                        w.isActive ? 'border border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-ink)] font-medium' : 'bg-[var(--bg-surface-subtle)] text-[var(--ink-muted)]'
                       }`}
                     >
                       {w.isActive ? 'active' : 'inactive'}
@@ -184,7 +184,7 @@ export function WarehousesPage() {
                         type="button"
                         disabled={deactivate.isPending}
                         onClick={() => deactivate.mutate(w.id)}
-                        className="rounded border border-rose-800 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-950/60 disabled:opacity-40"
+                        className="rounded border border-[var(--status-danger-border)] px-2.5 py-1 text-xs font-medium text-[var(--status-danger-ink)] hover:bg-[var(--status-danger-bg)] disabled:opacity-40"
                       >
                         Deactivate
                       </button>
