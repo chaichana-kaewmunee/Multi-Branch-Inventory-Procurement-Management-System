@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -323,21 +324,37 @@ export const purchaseOrders = pgTable(
   },
   (t) => [
     unique('purchase_orders_org_docno_uq').on(t.organizationId, t.documentNo),
+    unique('purchase_orders_id_org_uq').on(t.id, t.organizationId),
     index('purchase_orders_org_status_idx').on(t.organizationId, t.status),
   ]
 );
 
-export const purchaseOrderItems = pgTable('purchase_order_items', {
-  id: id(),
-  organizationId: uuid('organization_id').notNull(),
-  purchaseOrderId: uuid('purchase_order_id').notNull(),
-  productId: uuid('product_id').notNull(),
-  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
-  unitCost: numeric('unit_cost', { precision: 18, scale: 4 }).notNull(),
-  receivedQuantity: numeric('received_quantity', { precision: 18, scale: 3 })
-    .notNull()
-    .default('0'),
-});
+export const purchaseOrderItems = pgTable(
+  'purchase_order_items',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    purchaseOrderId: uuid('purchase_order_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+    unitCost: numeric('unit_cost', { precision: 18, scale: 4 }).notNull(),
+    receivedQuantity: numeric('received_quantity', { precision: 18, scale: 3 })
+      .notNull()
+      .default('0'),
+  },
+  (t) => [
+    unique('purchase_order_items_id_org_uq').on(t.id, t.organizationId),
+    index('purchase_order_items_po_idx').on(t.purchaseOrderId),
+    foreignKey({
+      name: 'purchase_order_items_po_fk',
+      columns: [t.purchaseOrderId, t.organizationId],
+      foreignColumns: [purchaseOrders.id, purchaseOrders.organizationId],
+    }),
+    check('purchase_order_items_qty_ck', sql`${t.quantity} > 0`),
+    check('purchase_order_items_cost_ck', sql`${t.unitCost} >= 0`),
+    check('purchase_order_items_received_ck', sql`${t.receivedQuantity} >= 0`),
+  ]
+);
 
 export const goodsReceipts = pgTable(
   'goods_receipts',
@@ -353,21 +370,46 @@ export const goodsReceipts = pgTable(
   },
   (t) => [
     unique('goods_receipts_org_docno_uq').on(t.organizationId, t.documentNo),
+    unique('goods_receipts_id_org_uq').on(t.id, t.organizationId),
     index('goods_receipts_po_idx').on(t.purchaseOrderId),
+    foreignKey({
+      name: 'goods_receipts_po_fk',
+      columns: [t.purchaseOrderId, t.organizationId],
+      foreignColumns: [purchaseOrders.id, purchaseOrders.organizationId],
+    }),
   ]
 );
 
-export const goodsReceiptItems = pgTable('goods_receipt_items', {
-  id: id(),
-  organizationId: uuid('organization_id').notNull(),
-  goodsReceiptId: uuid('goods_receipt_id').notNull(),
-  purchaseOrderItemId: uuid('purchase_order_item_id').notNull(),
-  productId: uuid('product_id').notNull(),
-  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
-  damagedQuantity: numeric('damaged_quantity', { precision: 18, scale: 3 })
-    .notNull()
-    .default('0'),
-});
+export const goodsReceiptItems = pgTable(
+  'goods_receipt_items',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    goodsReceiptId: uuid('goods_receipt_id').notNull(),
+    purchaseOrderItemId: uuid('purchase_order_item_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+    damagedQuantity: numeric('damaged_quantity', { precision: 18, scale: 3 })
+      .notNull()
+      .default('0'),
+  },
+  (t) => [
+    index('goods_receipt_items_gr_idx').on(t.goodsReceiptId),
+    index('goods_receipt_items_poi_idx').on(t.purchaseOrderItemId),
+    foreignKey({
+      name: 'goods_receipt_items_gr_fk',
+      columns: [t.goodsReceiptId, t.organizationId],
+      foreignColumns: [goodsReceipts.id, goodsReceipts.organizationId],
+    }),
+    foreignKey({
+      name: 'goods_receipt_items_poi_fk',
+      columns: [t.purchaseOrderItemId, t.organizationId],
+      foreignColumns: [purchaseOrderItems.id, purchaseOrderItems.organizationId],
+    }),
+    check('goods_receipt_items_qty_ck', sql`${t.quantity} > 0`),
+    check('goods_receipt_items_damaged_ck', sql`${t.damagedQuantity} >= 0`),
+  ]
+);
 
 /* ------------------------------------------------------------------ */
 /* E. Stock Transfer                                                    */
