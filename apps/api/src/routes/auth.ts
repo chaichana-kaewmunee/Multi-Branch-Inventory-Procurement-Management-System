@@ -93,7 +93,7 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
       set.headers['set-cookie'] = clearSessionCookie();
       return { success: false, error: { code: auth.code, message: auth.message } };
     }
-    await revokeSession(auth.ctx.sessionId, auth.ctx.userId);
+    await revokeSession(auth.ctx.sessionId, auth.ctx.userId, 'auth.logout');
     set.headers['set-cookie'] = clearSessionCookie();
     return { success: true, data: { loggedOut: true } };
   })

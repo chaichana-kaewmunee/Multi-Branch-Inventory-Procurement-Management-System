@@ -4,9 +4,10 @@
  * Errors are domain-level and never reveal whether an email exists (I4).
  */
 import { and, eq, gt, isNull } from 'drizzle-orm';
-import { getDb, schema } from '@stockflow/database';
+import { getDb, schema, type Tx } from '@stockflow/database';
 import { hashPassword, verifyPassword, generateToken, hashToken } from './crypto.js';
 import { env } from '../env.js';
+import { AuditService } from '../inventory/audit.js';
 
 function sessionSecret(): string {
   return env.sessionSecret;
@@ -33,6 +34,7 @@ export type SessionContext = {
   email: string;
   displayName: string;
   csrfToken: string;
+  activeOrganizationId: string | null;
 };
 
 export type IssuedSession = {
@@ -106,11 +108,25 @@ export async function login(input: {
     .set({ failedLoginCount: 0, lockedUntil: null })
     .where(eq(schema.users.id, user.id));
 
-  return createSession(user.id);
+  // Session and audit row commit together (BR-026). No org is selected at login yet.
+  return db.transaction(async (tx) => {
+    const issued = await createSession(user.id, tx);
+    await new AuditService().log(
+      {
+        organizationId: null,
+        userId: user.id,
+        action: 'auth.login',
+        entityType: 'session',
+        entityId: issued.sessionId,
+      },
+      tx,
+    );
+    return issued;
+  });
 }
 
-export async function createSession(userId: string): Promise<IssuedSession> {
-  const db = getDb();
+export async function createSession(userId: string, tx?: Tx): Promise<IssuedSession> {
+  const db = tx ?? getDb();
   const token = generateToken();
   const csrfToken = generateToken();
   const expiresAt = new Date(Date.now() + SESSION_ABSOLUTE_MS);
@@ -141,6 +157,7 @@ export async function resolveSession(token: string): Promise<SessionContext | nu
       email: schema.users.email,
       displayName: schema.users.displayName,
       csrfToken: schema.sessions.csrfToken,
+      activeOrganizationId: schema.sessions.activeOrganizationId,
     })
     .from(schema.sessions)
     .innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId))
@@ -165,20 +182,43 @@ export async function resolveSession(token: string): Promise<SessionContext | nu
   return row;
 }
 
-export async function revokeSession(sessionId: string, userId: string): Promise<boolean> {
+/**
+ * Revokes one session and writes an audit row in the same transaction. The row takes
+ * the session's active organization (null when none was selected). Writes nothing
+ * when no live session matched, so a repeated or foreign revoke leaves no audit row.
+ */
+export async function revokeSession(
+  sessionId: string,
+  userId: string,
+  action: 'auth.logout' | 'auth.session.revoke' = 'auth.session.revoke',
+): Promise<boolean> {
   const db = getDb();
-  const result = await db
-    .update(schema.sessions)
-    .set({ revokedAt: new Date() })
-    .where(
-      and(
-        eq(schema.sessions.id, sessionId),
-        eq(schema.sessions.userId, userId),
-        isNull(schema.sessions.revokedAt),
-      ),
-    )
-    .returning({ id: schema.sessions.id });
-  return result.length > 0;
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(schema.sessions)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          eq(schema.sessions.id, sessionId),
+          eq(schema.sessions.userId, userId),
+          isNull(schema.sessions.revokedAt),
+        ),
+      )
+      .returning({ id: schema.sessions.id, activeOrganizationId: schema.sessions.activeOrganizationId });
+    if (!row) return false;
+
+    await new AuditService().log(
+      {
+        organizationId: row.activeOrganizationId,
+        userId,
+        action,
+        entityType: 'session',
+        entityId: row.id,
+      },
+      tx,
+    );
+    return true;
+  });
 }
 
 export async function listSessions(userId: string) {
