@@ -1,0 +1,443 @@
+import { and, count, desc, eq, type SQL } from 'drizzle-orm';
+import { getDb, schema } from '@stockflow/database';
+import { auditService } from './audit.js';
+import { CounterService } from './counter.js';
+import { fail, ok, type Result } from '../catalog/service.js';
+
+export type StockCountRow = typeof schema.stockCounts.$inferSelect;
+export type StockCountItemRow = typeof schema.stockCountItems.$inferSelect;
+
+export interface CreateStockCountInput {
+  warehouseId: string;
+  referencePeriod: string;
+  productIds?: string[];
+}
+
+export interface RecordCountItemInput {
+  productId: string;
+  countedQuantity: string;
+}
+
+export async function createStockCount(
+  orgId: string,
+  userId: string,
+  input: CreateStockCountInput,
+): Promise<Result<{ stockCount: StockCountRow; items: StockCountItemRow[] }>> {
+  if (!input.referencePeriod.trim()) {
+    return fail(400, 'VALIDATION_ERROR', 'referencePeriod is required');
+  }
+
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const [wh] = await tx
+      .select({ id: schema.warehouses.id })
+      .from(schema.warehouses)
+      .where(and(eq(schema.warehouses.id, input.warehouseId), eq(schema.warehouses.organizationId, orgId)))
+      .limit(1);
+    if (!wh) return fail(404, 'NOT_FOUND', 'Warehouse not found');
+
+    const [stockCount] = await tx
+      .insert(schema.stockCounts)
+      .values({
+        organizationId: orgId,
+        warehouseId: wh.id,
+        status: 'draft',
+        referencePeriod: input.referencePeriod.trim(),
+        createdBy: userId,
+      })
+      .returning();
+    if (!stockCount) return fail(500, 'INTERNAL_ERROR', 'Failed to create stock count');
+
+    let targetProductIds = input.productIds;
+    if (!targetProductIds || targetProductIds.length === 0) {
+      const balances = await tx
+        .select({ productId: schema.stockBalances.productId })
+        .from(schema.stockBalances)
+        .where(and(eq(schema.stockBalances.organizationId, orgId), eq(schema.stockBalances.warehouseId, wh.id)));
+      targetProductIds = balances.map((b) => b.productId);
+    }
+
+    const items: StockCountItemRow[] = [];
+    for (const productId of targetProductIds) {
+      const [prod] = await tx
+        .select({ id: schema.products.id })
+        .from(schema.products)
+        .where(and(eq(schema.products.id, productId), eq(schema.products.organizationId, orgId)))
+        .limit(1);
+      if (!prod) return fail(404, 'NOT_FOUND', `Product ${productId} not found`);
+
+      const [bal] = await tx
+        .select({ quantity: schema.stockBalances.quantity })
+        .from(schema.stockBalances)
+        .where(and(
+          eq(schema.stockBalances.organizationId, orgId),
+          eq(schema.stockBalances.warehouseId, wh.id),
+          eq(schema.stockBalances.productId, productId),
+        ))
+        .limit(1);
+
+      const [item] = await tx
+        .insert(schema.stockCountItems)
+        .values({
+          organizationId: orgId,
+          stockCountId: stockCount.id,
+          productId,
+          countedQuantity: bal?.quantity ?? '0.000',
+          variance: null,
+        })
+        .returning();
+      if (item) items.push(item);
+    }
+
+    await auditService.log(
+      {
+        organizationId: orgId,
+        userId,
+        action: 'STOCK_COUNT_CREATED',
+        entityType: 'stock_count',
+        entityId: stockCount.id,
+        metadata: { warehouseId: wh.id, referencePeriod: stockCount.referencePeriod, itemCount: items.length },
+      },
+      tx,
+    );
+
+    return ok({ stockCount, items });
+  });
+}
+
+export async function recordStockCountItems(
+  orgId: string,
+  userId: string,
+  countId: string,
+  itemsInput: RecordCountItemInput[],
+): Promise<Result<{ stockCount: StockCountRow; items: StockCountItemRow[] }>> {
+  if (itemsInput.length === 0) {
+    return fail(400, 'VALIDATION_ERROR', 'At least one counted item is required');
+  }
+
+  for (const item of itemsInput) {
+    const qty = Number(item.countedQuantity);
+    if (!Number.isFinite(qty) || qty < 0) {
+      return fail(400, 'VALIDATION_ERROR', 'countedQuantity must be a non-negative number');
+    }
+  }
+
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const [sc] = await tx
+      .select()
+      .from(schema.stockCounts)
+      .where(and(eq(schema.stockCounts.id, countId), eq(schema.stockCounts.organizationId, orgId)))
+      .for('update');
+    if (!sc) return fail(404, 'NOT_FOUND', 'Stock count not found');
+    if (!['draft', 'counting'].includes(sc.status)) {
+      return fail(409, 'INVALID_STATE_TRANSITION', 'Items can only be recorded in draft or counting state');
+    }
+
+    for (const item of itemsInput) {
+      const [prod] = await tx
+        .select({ id: schema.products.id })
+        .from(schema.products)
+        .where(and(eq(schema.products.id, item.productId), eq(schema.products.organizationId, orgId)))
+        .limit(1);
+      if (!prod) return fail(404, 'NOT_FOUND', `Product ${item.productId} not found`);
+
+      const [existing] = await tx
+        .select()
+        .from(schema.stockCountItems)
+        .where(and(
+          eq(schema.stockCountItems.stockCountId, sc.id),
+          eq(schema.stockCountItems.productId, item.productId),
+        ))
+        .limit(1);
+
+      const formatted = Number(item.countedQuantity).toFixed(3);
+      if (existing) {
+        await tx
+          .update(schema.stockCountItems)
+          .set({ countedQuantity: formatted })
+          .where(eq(schema.stockCountItems.id, existing.id));
+      } else {
+        await tx.insert(schema.stockCountItems).values({
+          organizationId: orgId,
+          stockCountId: sc.id,
+          productId: item.productId,
+          countedQuantity: formatted,
+          variance: null,
+        });
+      }
+    }
+
+    const [updated] = await tx
+      .update(schema.stockCounts)
+      .set({ status: 'counting' })
+      .where(eq(schema.stockCounts.id, sc.id))
+      .returning();
+
+    const items = await tx
+      .select()
+      .from(schema.stockCountItems)
+      .where(eq(schema.stockCountItems.stockCountId, sc.id));
+
+    await auditService.log(
+      {
+        organizationId: orgId,
+        userId,
+        action: 'STOCK_COUNT_ITEMS_RECORDED',
+        entityType: 'stock_count',
+        entityId: sc.id,
+        metadata: { recordedCount: itemsInput.length },
+      },
+      tx,
+    );
+
+    return ok({ stockCount: updated!, items });
+  });
+}
+
+export async function submitStockCount(
+  orgId: string,
+  userId: string,
+  countId: string,
+): Promise<Result<{ stockCount: StockCountRow; items: StockCountItemRow[] }>> {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const [sc] = await tx
+      .select()
+      .from(schema.stockCounts)
+      .where(and(eq(schema.stockCounts.id, countId), eq(schema.stockCounts.organizationId, orgId)))
+      .for('update');
+    if (!sc) return fail(404, 'NOT_FOUND', 'Stock count not found');
+    if (!['draft', 'counting'].includes(sc.status)) {
+      return fail(409, 'INVALID_STATE_TRANSITION', 'Only draft or counting stock counts can be submitted');
+    }
+
+    const items = await tx
+      .select()
+      .from(schema.stockCountItems)
+      .where(eq(schema.stockCountItems.stockCountId, sc.id));
+    if (items.length === 0) {
+      return fail(400, 'VALIDATION_ERROR', 'Cannot submit a stock count with no items');
+    }
+
+    for (const item of items) {
+      const [bal] = await tx
+        .select({ quantity: schema.stockBalances.quantity })
+        .from(schema.stockBalances)
+        .where(and(
+          eq(schema.stockBalances.organizationId, orgId),
+          eq(schema.stockBalances.warehouseId, sc.warehouseId),
+          eq(schema.stockBalances.productId, item.productId),
+        ))
+        .limit(1);
+
+      const expected = Number(bal?.quantity ?? '0');
+      const counted = Number(item.countedQuantity);
+      const variance = (counted - expected).toFixed(3);
+
+      await tx
+        .update(schema.stockCountItems)
+        .set({ variance })
+        .where(eq(schema.stockCountItems.id, item.id));
+    }
+
+    const [updated] = await tx
+      .update(schema.stockCounts)
+      .set({ status: 'submitted' })
+      .where(eq(schema.stockCounts.id, sc.id))
+      .returning();
+
+    const updatedItems = await tx
+      .select()
+      .from(schema.stockCountItems)
+      .where(eq(schema.stockCountItems.stockCountId, sc.id));
+
+    await auditService.log(
+      {
+        organizationId: orgId,
+        userId,
+        action: 'STOCK_COUNT_SUBMITTED',
+        entityType: 'stock_count',
+        entityId: sc.id,
+        metadata: { itemCount: updatedItems.length },
+      },
+      tx,
+    );
+
+    return ok({ stockCount: updated!, items: updatedItems });
+  });
+}
+
+export async function reconcileStockCount(
+  orgId: string,
+  userId: string,
+  countId: string,
+): Promise<Result<{ stockCount: StockCountRow; adjustmentId: string | null }>> {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const [sc] = await tx
+      .select()
+      .from(schema.stockCounts)
+      .where(and(eq(schema.stockCounts.id, countId), eq(schema.stockCounts.organizationId, orgId)))
+      .for('update');
+    if (!sc) return fail(404, 'NOT_FOUND', 'Stock count not found');
+    if (sc.status !== 'submitted') {
+      return fail(409, 'INVALID_STATE_TRANSITION', 'Only submitted stock counts can be reconciled');
+    }
+
+    const items = await tx
+      .select()
+      .from(schema.stockCountItems)
+      .where(eq(schema.stockCountItems.stockCountId, sc.id));
+
+    const varianceItems = items.filter((i) => Math.abs(Number(i.variance ?? '0')) > 0.0001);
+    let adjustmentId: string | null = null;
+
+    if (varianceItems.length > 0) {
+      const docNo = `DRAFT-${await CounterService.increment(tx, orgId, 'ADJ-CNT', new Date().getFullYear())}`;
+      const [adj] = await tx
+        .insert(schema.inventoryAdjustments)
+        .values({
+          organizationId: orgId,
+          warehouseId: sc.warehouseId,
+          reason: `Stock count reconciliation (${sc.referencePeriod})`,
+          createdBy: userId,
+          documentNo: docNo,
+          status: 'draft',
+        })
+        .returning();
+      if (!adj) return fail(500, 'INTERNAL_ERROR', 'Failed to create adjustment document');
+
+      adjustmentId = adj.id;
+
+      for (const vi of varianceItems) {
+        await tx.insert(schema.inventoryAdjustmentItems).values({
+          organizationId: orgId,
+          adjustmentId: adj.id,
+          productId: vi.productId,
+          quantityChange: vi.variance!,
+          reason: `Variance from stock count ${sc.id}`,
+        });
+      }
+
+      await auditService.log(
+        {
+          organizationId: orgId,
+          userId,
+          action: 'ADJUSTMENT_DRAFT_CREATED',
+          entityType: 'inventory_adjustment',
+          entityId: adj.id,
+          metadata: { sourceStockCountId: sc.id, documentNo: adj.documentNo },
+        },
+        tx,
+      );
+    }
+
+    const [updated] = await tx
+      .update(schema.stockCounts)
+      .set({ status: 'reconciled' })
+      .where(eq(schema.stockCounts.id, sc.id))
+      .returning();
+
+    await auditService.log(
+      {
+        organizationId: orgId,
+        userId,
+        action: 'STOCK_COUNT_RECONCILED',
+        entityType: 'stock_count',
+        entityId: sc.id,
+        metadata: { adjustmentId },
+      },
+      tx,
+    );
+
+    return ok({ stockCount: updated!, adjustmentId });
+  });
+}
+
+export async function cancelStockCount(
+  orgId: string,
+  userId: string,
+  countId: string,
+): Promise<Result<StockCountRow>> {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const [sc] = await tx
+      .select()
+      .from(schema.stockCounts)
+      .where(and(eq(schema.stockCounts.id, countId), eq(schema.stockCounts.organizationId, orgId)))
+      .for('update');
+    if (!sc) return fail(404, 'NOT_FOUND', 'Stock count not found');
+    if (!['draft', 'counting', 'submitted'].includes(sc.status)) {
+      return fail(409, 'INVALID_STATE_TRANSITION', 'Reconciled or cancelled stock counts cannot be cancelled');
+    }
+
+    const [updated] = await tx
+      .update(schema.stockCounts)
+      .set({ status: 'cancelled' })
+      .where(eq(schema.stockCounts.id, sc.id))
+      .returning();
+
+    await auditService.log(
+      {
+        organizationId: orgId,
+        userId,
+        action: 'STOCK_COUNT_CANCELLED',
+        entityType: 'stock_count',
+        entityId: sc.id,
+        metadata: { previousStatus: sc.status },
+      },
+      tx,
+    );
+
+    return ok(updated!);
+  });
+}
+
+export async function listStockCounts(
+  orgId: string,
+  query: { warehouseId?: string; status?: string; page?: number; limit?: number },
+): Promise<Result<{ items: StockCountRow[]; total: number }>> {
+  const db = getDb();
+  const page = query.page || 1;
+  const limit = query.limit || 20;
+  const offset = (page - 1) * limit;
+
+  const where: SQL[] = [eq(schema.stockCounts.organizationId, orgId)];
+  if (query.warehouseId) where.push(eq(schema.stockCounts.warehouseId, query.warehouseId));
+  if (query.status) where.push(eq(schema.stockCounts.status, query.status));
+
+  const [totalRow] = await db
+    .select({ count: count() })
+    .from(schema.stockCounts)
+    .where(and(...where));
+  const rows = await db
+    .select()
+    .from(schema.stockCounts)
+    .where(and(...where))
+    .orderBy(desc(schema.stockCounts.createdAt))
+    .limit(limit)
+    .offset(offset);
+
+  return ok({ items: rows, total: totalRow?.count ?? 0 });
+}
+
+export async function getStockCount(
+  orgId: string,
+  countId: string,
+): Promise<Result<{ stockCount: StockCountRow; items: StockCountItemRow[] }>> {
+  const db = getDb();
+  const [sc] = await db
+    .select()
+    .from(schema.stockCounts)
+    .where(and(eq(schema.stockCounts.id, countId), eq(schema.stockCounts.organizationId, orgId)))
+    .limit(1);
+  if (!sc) return fail(404, 'NOT_FOUND', 'Stock count not found');
+
+  const items = await db
+    .select()
+    .from(schema.stockCountItems)
+    .where(and(eq(schema.stockCountItems.stockCountId, sc.id), eq(schema.stockCountItems.organizationId, orgId)));
+
+  return ok({ stockCount: sc, items });
+}

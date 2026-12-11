@@ -9,6 +9,9 @@ import { purchaseOrderRoutes } from './routes/purchase-orders.js';
 import { goodsReceiptRoutes } from './routes/goods-receipts.js';
 import { adjustmentRoutes } from './routes/adjustments.js';
 import { transferRoutes } from './routes/transfers.js';
+import { stockCountRoutes } from './routes/stock-counts.js';
+import { reportRoutes } from './routes/reports.js';
+import { auditRoutes } from './routes/audit.js';
 import { AuthError } from './auth/service.js';
 
 const app = new Elysia()
@@ -20,6 +23,9 @@ const app = new Elysia()
   .use(goodsReceiptRoutes)
   .use(adjustmentRoutes)
   .use(transferRoutes)
+  .use(stockCountRoutes)
+  .use(reportRoutes)
+  .use(auditRoutes)
   .get('/api/v1', () => ({ success: true, data: { service: 'stockflow-api', version: 'v1' } }))
   .onError(({ code, error, set }) => {
     if (error instanceof AuthError) {

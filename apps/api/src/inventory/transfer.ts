@@ -4,6 +4,16 @@ import { CounterService } from './counter.js';
 import { postStockMovement } from './stock.js';
 import { AuditService } from './audit.js';
 
+export class TransferError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export class TransferService {
   private static audit = new AuditService();
 
@@ -12,8 +22,31 @@ export class TransferService {
     destinationWarehouseId: string;
     items: Array<{ productId: string; quantity: string; unitId: string }>;
   }) {
+    if (data.sourceWarehouseId === data.destinationWarehouseId) {
+      throw new TransferError(400, 'SAME_WAREHOUSE_NOT_ALLOWED', 'Source and destination warehouses must be different');
+    }
+    if (data.items.length === 0) {
+      throw new TransferError(400, 'VALIDATION_ERROR', 'Transfer must include at least one item');
+    }
+    for (const item of data.items) {
+      const qty = Number(item.quantity);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw new TransferError(400, 'VALIDATION_ERROR', 'Transfer item quantity must be positive');
+      }
+    }
+
     const db = getDb();
     return await db.transaction(async (tx) => {
+      const [srcWh] = await tx.select({ id: schema.warehouses.id }).from(schema.warehouses)
+        .where(and(eq(schema.warehouses.id, data.sourceWarehouseId), eq(schema.warehouses.organizationId, organizationId)))
+        .limit(1);
+      if (!srcWh) throw new TransferError(404, 'NOT_FOUND', 'Source warehouse not found');
+
+      const [dstWh] = await tx.select({ id: schema.warehouses.id }).from(schema.warehouses)
+        .where(and(eq(schema.warehouses.id, data.destinationWarehouseId), eq(schema.warehouses.organizationId, organizationId)))
+        .limit(1);
+      if (!dstWh) throw new TransferError(404, 'NOT_FOUND', 'Destination warehouse not found');
+
       const [transfer] = await tx.insert(schema.stockTransfers).values({
         organizationId,
         sourceWarehouseId: data.sourceWarehouseId,
@@ -154,6 +187,48 @@ export class TransferService {
         organizationId,
         userId,
         action: 'TRANSFER_RECEIVED',
+        entityType: 'stock_transfer',
+        entityId: transfer.id,
+        metadata: { documentNo: transfer.documentNo },
+      }, tx);
+
+      return updated;
+    });
+  }
+
+  static async cancel(id: string, userId: string, organizationId: string) {
+    const db = getDb();
+    return await db.transaction(async (tx) => {
+      const [transfer] = await tx.select().from(schema.stockTransfers)
+        .where(and(eq(schema.stockTransfers.id, id), eq(schema.stockTransfers.organizationId, organizationId)))
+        .limit(1)
+        .for('update');
+
+      if (!transfer) throw new TransferError(404, 'NOT_FOUND', 'Transfer not found');
+      if (transfer.status !== 'draft') {
+        throw new TransferError(409, 'INVALID_STATE_TRANSITION', 'Only draft transfers can be cancelled');
+      }
+
+      const [updated] = await tx.update(schema.stockTransfers)
+        .set({
+          status: 'cancelled',
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.stockTransfers.id, id))
+        .returning();
+
+      await tx.insert(schema.stockTransferEvents).values({
+        organizationId,
+        stockTransferId: transfer.id,
+        eventType: 'cancelled',
+        payload: { cancelledBy: userId },
+        createdBy: userId,
+      });
+
+      await this.audit.log({
+        organizationId,
+        userId,
+        action: 'TRANSFER_CANCELLED',
         entityType: 'stock_transfer',
         entityId: transfer.id,
         metadata: { documentNo: transfer.documentNo },

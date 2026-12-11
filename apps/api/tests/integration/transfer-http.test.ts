@@ -277,4 +277,52 @@ describe('Stock Transfer HTTP', () => {
     expect(res.status).toBe(403);
     expect((await json(res)).error?.message).toBe('Permission denied');
   });
+
+  it('rejects same-warehouse transfer with 400 SAME_WAREHOUSE_NOT_ALLOWED', async () => {
+    const s = await userWithRole('mgr-same-wh', 'manager');
+    const productId = await makeProduct('same-wh');
+    const res = await req('POST', '/inventory/transfers', s, orgA, {
+      sourceWarehouseId: whSource,
+      destinationWarehouseId: whSource,
+      items: [{ productId, quantity: '2', unitId: unitA }],
+    });
+    expect(res.status).toBe(400);
+    expect((await json(res)).error?.code).toBe('SAME_WAREHOUSE_NOT_ALLOWED');
+  });
+
+  it('cancels a draft transfer and blocks subsequent dispatch', async () => {
+    const s = await userWithRole('mgr-cancel', 'manager');
+    const productId = await makeProduct('cancel');
+    await seedStock(whSource, productId, '10');
+    const transferId = await createDraft(s, productId, '4');
+
+    const cancelRes = await req('POST', `/inventory/transfers/${transferId}/cancel`, s, orgA);
+    expect(cancelRes.status).toBe(200);
+    expect((await json(cancelRes)).data!.status).toBe('cancelled');
+
+    const dispatchRes = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA);
+    expect(dispatchRes.status).toBe(400);
+    expect(await balanceOf(whSource, productId)).toBe('10.000');
+
+    const [audit] = await db
+      .select()
+      .from(schema.auditLogs)
+      .where(and(eq(schema.auditLogs.entityId, transferId), eq(schema.auditLogs.action, 'TRANSFER_CANCELLED')));
+    expect(audit).toBeDefined();
+  });
+
+  it('rejects cancelling a dispatched transfer with 409 INVALID_STATE_TRANSITION', async () => {
+    const s = await userWithRole('mgr-cancel-disp', 'manager');
+    const productId = await makeProduct('cancel-disp');
+    await seedStock(whSource, productId, '10');
+    const transferId = await createDraft(s, productId, '4');
+
+    const dispatchRes = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA);
+    expect(dispatchRes.status).toBe(200);
+
+    const cancelRes = await req('POST', `/inventory/transfers/${transferId}/cancel`, s, orgA);
+    expect(cancelRes.status).toBe(409);
+    expect((await json(cancelRes)).error?.code).toBe('INVALID_STATE_TRANSITION');
+    expect(await balanceOf(whSource, productId)).toBe('6.000');
+  });
 });

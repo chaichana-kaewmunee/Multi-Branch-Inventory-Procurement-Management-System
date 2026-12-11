@@ -1,9 +1,21 @@
-import { StrictMode } from 'react';
+import { StrictMode, useEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
 import './index.css';
-import { HealthStatus } from './components/HealthStatus';
+import { AppShell } from './components/AppShell';
+import { LoadingState } from './components/AsyncState';
+import { hydrateAuth, useAuthStore } from './lib/auth';
+import { DashboardPage } from './pages/DashboardPage';
+import { GoodsReceiptsPage } from './pages/GoodsReceiptsPage';
+import { LoginPage } from './pages/LoginPage';
+import { ProductsPage } from './pages/ProductsPage';
+import { PurchaseOrdersPage } from './pages/PurchaseOrdersPage';
+import { ReportsPage } from './pages/ReportsPage';
+import { StockCountsPage } from './pages/StockCountsPage';
+import { SuppliersPage } from './pages/SuppliersPage';
+import { TransfersPage } from './pages/TransfersPage';
+import { WarehousesPage } from './pages/WarehousesPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -14,47 +26,63 @@ const queryClient = new QueryClient({
   },
 });
 
-function RootLayout() {
-  return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 px-6 py-4">
-        <h1 className="text-lg font-semibold tracking-wide">STOCKFLOW</h1>
-      </header>
-      <main className="mx-auto max-w-5xl px-6 py-8">
-        <Outlet />
-      </main>
-    </div>
-  );
-}
+function RequireAuth({ children }: { children: ReactNode }) {
+  const user = useAuthStore((s) => s.user);
+  const hydrated = useAuthStore((s) => s.hydrated);
 
-import { Outlet } from 'react-router-dom';
+  if (!hydrated) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6">
+        <LoadingState />
+      </div>
+    );
+  }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  return <>{children}</>;
+}
 
 const router = createBrowserRouter([
   {
+    path: '/login',
+    element: <LoginPage />,
+  },
+  {
     path: '/',
-    element: <RootLayout />,
+    element: (
+      <RequireAuth>
+        <AppShell />
+      </RequireAuth>
+    ),
     children: [
-      {
-        index: true,
-        element: (
-          <section className="space-y-4">
-            <h2 className="text-xl font-semibold">Multi-Branch Inventory &amp; Procurement Management</h2>
-            <p className="max-w-2xl text-sm leading-relaxed text-slate-400">
-              Phase 1 — Foundation. The API server is running and connected to PostgreSQL.
-              Authentication, organizations and inventory modules arrive in the next phases.
-            </p>
-            <HealthStatus />
-          </section>
-        ),
-      },
+      { index: true, element: <DashboardPage /> },
+      { path: 'products', element: <ProductsPage /> },
+      { path: 'warehouses', element: <WarehousesPage /> },
+      { path: 'suppliers', element: <SuppliersPage /> },
+      { path: 'purchase-orders', element: <PurchaseOrdersPage /> },
+      { path: 'goods-receipts', element: <GoodsReceiptsPage /> },
+      { path: 'transfers', element: <TransfersPage /> },
+      { path: 'stock-counts', element: <StockCountsPage /> },
+      { path: 'reports', element: <ReportsPage /> },
     ],
   },
 ]);
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
+function RootApp() {
+  useEffect(() => {
+    void hydrateAuth();
+  }, []);
+
+  return (
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>
-  </StrictMode>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <RootApp />
+  </StrictMode>,
 );

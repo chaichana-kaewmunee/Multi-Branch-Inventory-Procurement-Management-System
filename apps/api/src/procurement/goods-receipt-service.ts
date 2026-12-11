@@ -255,7 +255,7 @@ export async function listGoodsReceipts(
   const result = await db.transaction(async (tx) => {
     const [totalRows] = await tx.select({ count: count() }).from(schema.goodsReceipts).where(and(...where));
     if (!totalRows) return fail(500, 'INTERNAL_ERROR', 'Failed to count GRNs');
-    const rows = await tx.select().from(schema.goodsReceipts).where(and(...where)).limit(limit).offset(offset).orderBy(desc(sql`created_at`));
+    const rows = await tx.select().from(schema.goodsReceipts).where(and(...where)).limit(limit).offset(offset).orderBy(desc(schema.goodsReceipts.receivedAt));
     return ok({ rows, total: totalRows.count });
   });
 

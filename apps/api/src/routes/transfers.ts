@@ -1,5 +1,5 @@
 import { Elysia, t } from 'elysia';
-import { TransferService } from '../inventory/transfer.js';
+import { TransferError, TransferService } from '../inventory/transfer.js';
 import { authorize } from '../auth/rbac.js';
 import { requireSession } from '../routes/auth.js';
 import { eq, and } from 'drizzle-orm';
@@ -33,6 +33,10 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       const transfer = await TransferService.create(session.activeOrganizationId!, session.userId, body);
       return { success: true, data: transfer };
     } catch (e: unknown) {
+      if (e instanceof TransferError) {
+        set.status = e.status;
+        return { success: false, error: { code: e.code, message: e.message } };
+      }
       set.status = 400;
       return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Unknown error' } };
     }
@@ -62,6 +66,10 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       const transfer = await TransferService.dispatch(params.id, session.userId, session.activeOrganizationId!);
       return { success: true, data: transfer };
     } catch (e: unknown) {
+      if (e instanceof TransferError) {
+        set.status = e.status;
+        return { success: false, error: { code: e.code, message: e.message } };
+      }
       set.status = 400;
       return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Unknown error' } };
     }
@@ -81,9 +89,58 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       const transfer = await TransferService.receive(params.id, session.userId, session.activeOrganizationId!);
       return { success: true, data: transfer };
     } catch (e: unknown) {
+      if (e instanceof TransferError) {
+        set.status = e.status;
+        return { success: false, error: { code: e.code, message: e.message } };
+      }
       set.status = 400;
       return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Unknown error' } };
     }
+  })
+  .post('/:id/cancel', async ({ params, session, set }) => {
+    if (!session) return;
+    const authResult = await authorize({
+      userId: session.userId,
+      organizationHeader: session.activeOrganizationId,
+      permission: 'transfer.create',
+    });
+    if (!('access' in authResult)) {
+      set.status = 403;
+      return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
+    }
+    try {
+      const transfer = await TransferService.cancel(params.id, session.userId, session.activeOrganizationId!);
+      return { success: true, data: transfer };
+    } catch (e: unknown) {
+      if (e instanceof TransferError) {
+        set.status = e.status;
+        return { success: false, error: { code: e.code, message: e.message } };
+      }
+      set.status = 400;
+      return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Unknown error' } };
+    }
+  })
+  .get('/', async ({ session, set }) => {
+    if (!session) return;
+    const authResult = await authorize({
+      userId: session.userId,
+      organizationHeader: session.activeOrganizationId,
+      permission: 'transfer.read',
+    });
+    if (!('access' in authResult)) {
+      set.status = 403;
+      return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
+    }
+    const { getDb, schema } = await import('@stockflow/database');
+    const { desc } = await import('drizzle-orm');
+    const db = getDb();
+    const items = await db
+      .select()
+      .from(schema.stockTransfers)
+      .where(eq(schema.stockTransfers.organizationId, session.activeOrganizationId!))
+      .orderBy(desc(schema.stockTransfers.createdAt))
+      .limit(50);
+    return { success: true, data: { items } };
   })
   .get('/:id', async ({ params, session, set }) => {
     if (!session) return;

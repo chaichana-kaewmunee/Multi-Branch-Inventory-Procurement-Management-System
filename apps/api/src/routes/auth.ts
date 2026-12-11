@@ -3,6 +3,8 @@
  * Mounted under /api/v1/auth. Thin handlers; all rules live in auth/service.ts.
  */
 import { Elysia, t } from 'elysia';
+import { and, eq } from 'drizzle-orm';
+import { getDb, schema } from '@stockflow/database';
 import { AuthError, createSession, login, registerUser, resolveSession, revokeSession, listSessions } from '../auth/service.js';
 import type { SessionContext } from '../auth/service.js';
 import { SESSION_COOKIE, clearSessionCookie, readCookie, sessionCookie } from '../auth/http.js';
@@ -103,6 +105,17 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
       set.status = auth.status;
       return { success: false, error: { code: auth.code, message: auth.message } };
     }
+    const db = getDb();
+    const orgs = await db
+      .select({
+        id: schema.organizations.id,
+        name: schema.organizations.name,
+        slug: schema.organizations.slug,
+      })
+      .from(schema.memberships)
+      .innerJoin(schema.organizations, eq(schema.memberships.organizationId, schema.organizations.id))
+      .where(and(eq(schema.memberships.userId, auth.ctx.userId), eq(schema.memberships.status, 'active')));
+
     return {
       success: true,
       data: {
@@ -110,6 +123,7 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
         email: auth.ctx.email,
         displayName: auth.ctx.displayName,
         csrfToken: auth.ctx.csrfToken,
+        organizations: orgs,
       },
     };
   })
