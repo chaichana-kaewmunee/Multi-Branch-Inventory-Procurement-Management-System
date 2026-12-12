@@ -4,6 +4,7 @@
 #   0 2 * * * /opt/stockflow/scripts/backup-db.sh >> /var/log/stockflow-backup.log 2>&1
 
 set -euo pipefail
+umask 077
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/stockflow}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
