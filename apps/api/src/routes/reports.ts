@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia';
 import { requireSession } from './auth.js';
-import { authorize } from '../auth/rbac.js';
+import { authorize, resolveAllowedWarehouseIds } from '../auth/rbac.js';
 import {
   getDashboardReport,
   getInventoryValuation,
@@ -28,7 +28,7 @@ async function gate(request: Request) {
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
   }
-  return { ok: true as const, orgId: result.access.organizationId };
+  return { ok: true as const, orgId: result.access.organizationId, scope: await resolveAllowedWarehouseIds(result.access.organizationId, result.access.branchIds) };
 }
 
 function csvResponse(filename: string, csv: string) {
@@ -50,7 +50,7 @@ export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
         set.status = g.status;
         return g.body;
       }
-      const data = await getDashboardReport(g.orgId);
+      const data = await getDashboardReport(g.orgId, g.scope);
       if (query.format === 'csv') {
         const csv = toCsv(
           ['activeProducts', 'activeWarehouses', 'totalStockUnits', 'openPurchaseOrders', 'pendingTransfers', 'lowStockItems', 'totalMovements'],
@@ -70,7 +70,7 @@ export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
         set.status = g.status;
         return g.body;
       }
-      const data = await getInventoryValuation(g.orgId, {
+      const data = await getInventoryValuation(g.orgId, g.scope, {
         warehouseId: query.warehouseId,
         branchId: query.branchId,
         page: query.page,
@@ -103,7 +103,7 @@ export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
         set.status = g.status;
         return g.body;
       }
-      const data = await getStockMovementsReport(g.orgId, {
+      const data = await getStockMovementsReport(g.orgId, g.scope, {
         warehouseId: query.warehouseId,
         productId: query.productId,
         from: query.from,
@@ -140,7 +140,7 @@ export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
         set.status = g.status;
         return g.body;
       }
-      const data = await getPurchaseSummaryReport(g.orgId, {
+      const data = await getPurchaseSummaryReport(g.orgId, g.scope, {
         supplierId: query.supplierId,
         from: query.from,
         to: query.to,
@@ -175,7 +175,7 @@ export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
         set.status = g.status;
         return g.body;
       }
-      const data = await getStockAgingReport(g.orgId, {
+      const data = await getStockAgingReport(g.orgId, g.scope, {
         warehouseId: query.warehouseId,
         asOf: query.asOf,
         page: query.page,
@@ -208,7 +208,7 @@ export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
         set.status = g.status;
         return g.body;
       }
-      const data = await getLowStockReport(g.orgId, {
+      const data = await getLowStockReport(g.orgId, g.scope, {
         warehouseId: query.warehouseId,
         threshold: query.threshold,
         page: query.page,

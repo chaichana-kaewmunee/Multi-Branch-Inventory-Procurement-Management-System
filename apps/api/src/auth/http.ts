@@ -4,8 +4,7 @@
  * CSRF uses a double-submit style check: state-changing requests must echo the
  * session's csrfToken in the X-CSRF-Token header.
  */
-import { env } from '../env.js';
-import { SESSION_ABSOLUTE_MS } from './service.js';
+import { SESSION_ABSOLUTE_MS } from './constants.js';
 
 export const SESSION_COOKIE = 'sf_session';
 
@@ -17,7 +16,7 @@ export function requiresSecureCookie(nodeEnv: string): boolean {
 export function sessionCookie(
   token: string,
   maxAgeMs: number = SESSION_ABSOLUTE_MS,
-  nodeEnv: string = env.nodeEnv,
+  nodeEnv = 'production',
 ): string {
   const parts = [
     `${SESSION_COOKIE}=${token}`,
@@ -30,8 +29,8 @@ export function sessionCookie(
   return parts.join('; ');
 }
 
-export function clearSessionCookie(): string {
-  return sessionCookie('', 0);
+export function clearSessionCookie(nodeEnv = 'production'): string {
+  return sessionCookie('', 0, nodeEnv);
 }
 
 export function readCookie(header: string | null, name: string): string | null {

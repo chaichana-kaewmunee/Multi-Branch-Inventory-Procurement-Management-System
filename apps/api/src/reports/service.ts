@@ -1,5 +1,17 @@
-import { and, count, desc, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, lte, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
+
+/**
+ * Warehouse scope of the caller: `null` = org-wide access, otherwise the only warehouses
+ * (derived from the caller's branch access) whose data may be read. An empty set matches nothing.
+ */
+export type WarehouseScope = ReadonlySet<string> | null;
+
+function scopeFilter(col: AnyColumn, scope: WarehouseScope): SQL | undefined {
+  if (scope === null) return undefined;
+  if (scope.size === 0) return sql`false`;
+  return inArray(col, Array.from(scope));
+}
 
 export function escapeCsvCell(value: unknown): string {
   const raw = value === null || value === undefined ? '' : String(value);
@@ -27,7 +39,7 @@ function paginate(params: PaginationParams) {
   return { page, limit, offset: (page - 1) * limit };
 }
 
-export async function getDashboardReport(orgId: string, lowStockThreshold = 10) {
+export async function getDashboardReport(orgId: string, scope: WarehouseScope, lowStockThreshold = 10) {
   const db = getDb();
 
   const [prodCount] = await db
@@ -38,12 +50,18 @@ export async function getDashboardReport(orgId: string, lowStockThreshold = 10) 
   const [whCount] = await db
     .select({ count: count() })
     .from(schema.warehouses)
-    .where(and(eq(schema.warehouses.organizationId, orgId), eq(schema.warehouses.isActive, true)));
+    .where(
+      and(
+        eq(schema.warehouses.organizationId, orgId),
+        eq(schema.warehouses.isActive, true),
+        scopeFilter(schema.warehouses.id, scope),
+      ),
+    );
 
   const [stockSum] = await db
     .select({ total: sql<string>`COALESCE(SUM(${schema.stockBalances.quantity}), 0)` })
     .from(schema.stockBalances)
-    .where(eq(schema.stockBalances.organizationId, orgId));
+    .where(and(eq(schema.stockBalances.organizationId, orgId), scopeFilter(schema.stockBalances.warehouseId, scope)));
 
   const [openPoCount] = await db
     .select({ count: count() })
@@ -52,9 +70,16 @@ export async function getDashboardReport(orgId: string, lowStockThreshold = 10) 
       and(
         eq(schema.purchaseOrders.organizationId, orgId),
         inArray(schema.purchaseOrders.status, ['draft', 'submitted', 'approved', 'partially_received']),
+        scopeFilter(schema.purchaseOrders.warehouseId, scope),
       ),
     );
 
+  const trfScope =
+    scope === null
+      ? undefined
+      : scope.size === 0
+        ? sql`false`
+        : sql`(${inArray(schema.stockTransfers.sourceWarehouseId, Array.from(scope))} OR ${inArray(schema.stockTransfers.destinationWarehouseId, Array.from(scope))})`;
   const [pendingTrfCount] = await db
     .select({ count: count() })
     .from(schema.stockTransfers)
@@ -62,6 +87,7 @@ export async function getDashboardReport(orgId: string, lowStockThreshold = 10) 
       and(
         eq(schema.stockTransfers.organizationId, orgId),
         inArray(schema.stockTransfers.status, ['draft', 'dispatched']),
+        trfScope,
       ),
     );
 
@@ -72,13 +98,14 @@ export async function getDashboardReport(orgId: string, lowStockThreshold = 10) 
       and(
         eq(schema.stockBalances.organizationId, orgId),
         lte(schema.stockBalances.quantity, lowStockThreshold.toFixed(3)),
+        scopeFilter(schema.stockBalances.warehouseId, scope),
       ),
     );
 
   const [movementCount] = await db
     .select({ count: count() })
     .from(schema.stockMovements)
-    .where(eq(schema.stockMovements.organizationId, orgId));
+    .where(and(eq(schema.stockMovements.organizationId, orgId), scopeFilter(schema.stockMovements.warehouseId, scope)));
 
   return {
     activeProducts: prodCount?.count ?? 0,
@@ -93,12 +120,15 @@ export async function getDashboardReport(orgId: string, lowStockThreshold = 10) 
 
 export async function getInventoryValuation(
   orgId: string,
+  scope: WarehouseScope,
   params: { warehouseId?: string; branchId?: string } & PaginationParams,
 ) {
   const db = getDb();
   const { page, limit, offset } = paginate(params);
 
   const where: SQL[] = [eq(schema.stockBalances.organizationId, orgId)];
+  const sf = scopeFilter(schema.stockBalances.warehouseId, scope);
+  if (sf) where.push(sf);
   if (params.warehouseId) where.push(eq(schema.stockBalances.warehouseId, params.warehouseId));
   if (params.branchId) where.push(eq(schema.warehouses.branchId, params.branchId));
 
@@ -144,6 +174,7 @@ export async function getInventoryValuation(
       and(
         eq(schema.purchaseOrderItems.organizationId, orgId),
         inArray(schema.purchaseOrders.status, ['approved', 'partially_received', 'fully_received', 'closed']),
+        scopeFilter(schema.purchaseOrders.warehouseId, scope),
       ),
     )
     .groupBy(schema.purchaseOrderItems.productId);
@@ -182,12 +213,15 @@ export async function getInventoryValuation(
 
 export async function getStockMovementsReport(
   orgId: string,
+  scope: WarehouseScope,
   params: { warehouseId?: string; productId?: string; from?: string; to?: string } & PaginationParams,
 ) {
   const db = getDb();
   const { page, limit, offset } = paginate(params);
 
   const where: SQL[] = [eq(schema.stockMovements.organizationId, orgId)];
+  const sf = scopeFilter(schema.stockMovements.warehouseId, scope);
+  if (sf) where.push(sf);
   if (params.warehouseId) where.push(eq(schema.stockMovements.warehouseId, params.warehouseId));
   if (params.productId) where.push(eq(schema.stockMovements.productId, params.productId));
   if (params.from) where.push(gte(schema.stockMovements.createdAt, new Date(params.from)));
@@ -226,12 +260,15 @@ export async function getStockMovementsReport(
 
 export async function getPurchaseSummaryReport(
   orgId: string,
+  scope: WarehouseScope,
   params: { supplierId?: string; from?: string; to?: string } & PaginationParams,
 ) {
   const db = getDb();
   const { page, limit, offset } = paginate(params);
 
   const where: SQL[] = [eq(schema.purchaseOrders.organizationId, orgId)];
+  const sf = scopeFilter(schema.purchaseOrders.warehouseId, scope);
+  if (sf) where.push(sf);
   if (params.supplierId) where.push(eq(schema.purchaseOrders.supplierId, params.supplierId));
   if (params.from) where.push(gte(schema.purchaseOrders.createdAt, new Date(params.from)));
   if (params.to) where.push(lte(schema.purchaseOrders.createdAt, new Date(params.to)));
@@ -312,6 +349,7 @@ export async function getPurchaseSummaryReport(
 
 export async function getStockAgingReport(
   orgId: string,
+  scope: WarehouseScope,
   params: { warehouseId?: string; asOf?: string } & PaginationParams,
 ) {
   const db = getDb();
@@ -322,6 +360,8 @@ export async function getStockAgingReport(
     eq(schema.stockBalances.organizationId, orgId),
     sql`${schema.stockBalances.quantity} > 0`,
   ];
+  const sf = scopeFilter(schema.stockBalances.warehouseId, scope);
+  if (sf) where.push(sf);
   if (params.warehouseId) where.push(eq(schema.stockBalances.warehouseId, params.warehouseId));
 
   const [totalRow] = await db
@@ -364,6 +404,7 @@ export async function getStockAgingReport(
         eq(schema.stockMovements.organizationId, orgId),
         sql`${schema.stockMovements.quantity} > 0`,
         lte(schema.stockMovements.createdAt, asOfDate),
+        scopeFilter(schema.stockMovements.warehouseId, scope),
       ),
     )
     .groupBy(schema.stockMovements.warehouseId, schema.stockMovements.productId);
@@ -395,6 +436,7 @@ export async function getStockAgingReport(
 
 export async function getLowStockReport(
   orgId: string,
+  scope: WarehouseScope,
   params: { warehouseId?: string; threshold?: number } & PaginationParams,
 ) {
   const db = getDb();
@@ -405,6 +447,8 @@ export async function getLowStockReport(
     eq(schema.stockBalances.organizationId, orgId),
     lte(schema.stockBalances.quantity, threshold.toFixed(3)),
   ];
+  const sf = scopeFilter(schema.stockBalances.warehouseId, scope);
+  if (sf) where.push(sf);
   if (params.warehouseId) where.push(eq(schema.stockBalances.warehouseId, params.warehouseId));
 
   const [totalRow] = await db

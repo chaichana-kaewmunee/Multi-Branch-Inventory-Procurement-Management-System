@@ -9,6 +9,7 @@ import { AuthError, createSession, login, registerUser, resolveSession, revokeSe
 import type { SessionContext } from '../auth/service.js';
 import { SESSION_COOKIE, clearSessionCookie, readCookie, sessionCookie } from '../auth/http.js';
 import { createRateLimiter } from '../auth/rate-limit.js';
+import { env } from '../env.js';
 
 const loginLimiter = createRateLimiter(10, 15 * 60 * 1000);
 const registerLimiter = createRateLimiter(5, 15 * 60 * 1000);
@@ -85,7 +86,7 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
       }
       try {
         const issued = await login(body);
-        set.headers['set-cookie'] = sessionCookie(issued.token);
+        set.headers['set-cookie'] = sessionCookie(issued.token, undefined, env.nodeEnv);
         return {
           success: true,
           data: { csrfToken: issued.csrfToken, expiresAt: issued.expiresAt },
@@ -112,7 +113,7 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
       return { success: false, error: { code: auth.code, message: auth.message } };
     }
     await revokeSession(auth.ctx.sessionId, auth.ctx.userId, 'auth.logout');
-    set.headers['set-cookie'] = clearSessionCookie();
+    set.headers['set-cookie'] = clearSessionCookie(env.nodeEnv);
     return { success: true, data: { loggedOut: true } };
   })
   .get('/me', async ({ request, set }) => {

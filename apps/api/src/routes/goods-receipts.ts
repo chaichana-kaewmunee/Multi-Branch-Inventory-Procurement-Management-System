@@ -39,20 +39,17 @@ export const goodsReceiptRoutes = new Elysia({ prefix: '/api/v1/goods-receipts' 
         set.status = g.status;
         return g.body;
       }
+      const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds);
       const r = await listGoodsReceipts(g.orgId, {
         poId: query.poId,
         warehouseId: query.warehouseId,
         page: query.page,
         limit: query.limit,
+        allowedWarehouseIds: allowedWh,
       });
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);
-      }
-      const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds);
-      if (allowedWh !== null) {
-        const filtered = r.value.items.filter((i) => allowedWh.has(i.warehouseId));
-        return { success: true, data: { ...r.value, items: filtered, total: filtered.length } };
       }
       return { success: true, data: r.value };
     },

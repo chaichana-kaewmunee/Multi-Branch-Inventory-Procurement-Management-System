@@ -15,7 +15,9 @@ const app = new Elysia().use(reportRoutes).use(auditRoutes);
 let orgA: string;
 let orgB: string;
 let branchA: string;
+let branchB: string;
 let warehouseA: string;
+let warehouseB: string;
 let unitA: string;
 let productA: string;
 let productLow: string;
@@ -27,7 +29,7 @@ async function roleId(name: string): Promise<string> {
   return row.id;
 }
 
-async function userWithRole(tag: string, roleName: string, org = orgA) {
+async function userWithRole(tag: string, roleName: string, org = orgA, branchScoped = true) {
   const [u] = await db
     .insert(schema.users)
     .values({ email: `rep-${tag}-${run}@test.local`, passwordHash: 'x', displayName: tag })
@@ -36,7 +38,7 @@ async function userWithRole(tag: string, roleName: string, org = orgA) {
     .insert(schema.memberships)
     .values({ organizationId: org, userId: u!.id })
     .returning({ id: schema.memberships.id });
-  if (org === orgA) {
+  if (org === orgA && branchScoped) {
     await db.insert(schema.userBranchAccess).values({ membershipId: m!.id, branchId: branchA });
   }
   await db.insert(schema.membershipRoles).values({ membershipId: m!.id, roleId: await roleId(roleName) });
@@ -86,6 +88,17 @@ beforeAll(async () => {
     .values({ organizationId: orgA, branchId: branchA, code: `RPW${run}`, name: 'WH Rep' })
     .returning({ id: schema.warehouses.id });
   warehouseA = wh!.id;
+
+  const [brB] = await db
+    .insert(schema.branches)
+    .values({ organizationId: orgA, name: 'Second', code: `R2${run}` })
+    .returning({ id: schema.branches.id });
+  branchB = brB!.id;
+  const [whB] = await db
+    .insert(schema.warehouses)
+    .values({ organizationId: orgA, branchId: branchB, code: `R2W${run}`, name: 'WH Rep Second' })
+    .returning({ id: schema.warehouses.id });
+  warehouseB = whB!.id;
 
   const [un] = await db
     .insert(schema.productUnits)
@@ -143,6 +156,25 @@ beforeAll(async () => {
   if (!po.ok) throw new Error('PO create failed');
   await transitionPurchaseOrder(orgA, seeder.userId, po.value.id, 'submit');
   await transitionPurchaseOrder(orgA, approver.userId, po.value.id, 'approve');
+
+  await postStockMovement({
+    organizationId: orgA,
+    warehouseId: warehouseB,
+    productId: productA,
+    delta: '40',
+    movementType: 'receive',
+    referenceType: 'test_seed',
+    referenceId: crypto.randomUUID(),
+    createdBy: seeder.userId,
+  });
+  const poB = await createPurchaseOrder(orgA, seeder.userId, {
+    supplierId: supplierA,
+    warehouseId: warehouseB,
+    items: [{ productId: productA, orderedQuantity: 2, unitCost: 999 }],
+  });
+  if (!poB.ok) throw new Error('Second branch PO create failed');
+  await transitionPurchaseOrder(orgA, seeder.userId, poB.value.id, 'submit');
+  await transitionPurchaseOrder(orgA, approver.userId, poB.value.id, 'approve');
 });
 
 afterAll(async () => {
@@ -173,8 +205,9 @@ describe('Reports, CSV export, and Audit HTTP', () => {
 
     const pur = await req('GET', '/api/v1/reports/purchase-summary', sAud, orgA);
     expect(pur.status).toBe(200);
-    const purBody = (await pur.json()) as { data: { items: Array<{ totalAmount: string }> } };
+    const purBody = (await pur.json()) as { data: { items: Array<{ totalAmount: string; poCount: number }> } };
     expect(purBody.data.items[0]!.totalAmount).toBe('250.00');
+    expect(purBody.data.items[0]!.poCount).toBe(1);
 
     const aging = await req('GET', '/api/v1/reports/stock-aging', sAud, orgA);
     expect(aging.status).toBe(200);
@@ -198,11 +231,13 @@ describe('Reports, CSV export, and Audit HTTP', () => {
     const lines = text.split('\r\n');
     expect(lines[0]).toBe('warehouseCode,warehouseName,sku,productName,quantity,unitCost,totalValue');
     expect(lines.length).toBe(3);
+    expect(text).not.toContain(`R2W${run}`);
   });
 
   it('audit-logs, notifications, and audit/reconcile work with tenant isolation', async () => {
     const sAud = await userWithRole('aud-log', 'auditor');
     const sOrgB = await userWithRole('aud-orgb', 'auditor', orgB);
+    const sOrgWide = await userWithRole('aud-wide', 'auditor', orgA, false);
 
     const logsRes = await req('GET', '/api/v1/audit-logs', sAud, orgA);
     expect(logsRes.status).toBe(200);
@@ -215,7 +250,18 @@ describe('Reports, CSV export, and Audit HTTP', () => {
 
     const recRes = await req('POST', '/api/v1/audit/reconcile', sAud, orgA, {});
     expect(recRes.status).toBe(200);
-    expect(((await recRes.json()) as { data: { mismatches: number } }).data.mismatches).toBe(0);
+    const scopedRec = (await recRes.json()) as { data: { mismatches: number; totalRows: number; details: Array<{ warehouseId: string }> } };
+    expect(scopedRec.data.mismatches).toBe(0);
+    expect(scopedRec.data.totalRows).toBe(2);
+    expect(scopedRec.data.details.every((row) => row.warehouseId === warehouseA)).toBe(true);
+
+    const wideRecRes = await req('POST', '/api/v1/audit/reconcile', sOrgWide, orgA, {});
+    expect(wideRecRes.status).toBe(200);
+    const wideRec = (await wideRecRes.json()) as { data: { totalRows: number } };
+    expect(wideRec.data.totalRows).toBe(3);
+
+    const wideReports = await req('GET', '/api/v1/reports/stock-movements', sOrgWide, orgA);
+    expect(((await wideReports.json()) as { data: { total: number } }).data.total).toBe(3);
 
     const [notif] = await db
       .insert(schema.notifications)

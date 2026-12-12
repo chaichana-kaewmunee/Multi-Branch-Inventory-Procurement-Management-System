@@ -1,4 +1,4 @@
-import { and, desc, eq, sql, count, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, count, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { CounterService } from '../inventory/counter.js';
 import { auditService } from '../inventory/audit.js';
@@ -255,7 +255,7 @@ export async function postGoodsReceipt(
 
 export async function listGoodsReceipts(
   orgId: string,
-  query: { poId?: string; warehouseId?: string; page?: number; limit?: number },
+  query: { poId?: string; warehouseId?: string; page?: number; limit?: number; allowedWarehouseIds?: ReadonlySet<string> | null },
 ): Promise<Result<{ items: GoodsReceiptRow[]; total: number }>> {
   const db = getDb();
   const page = Math.max(1, query.page || 1);
@@ -265,6 +265,13 @@ export async function listGoodsReceipts(
   const where: SQL[] = [];
   if (query.poId) where.push(eq(schema.goodsReceipts.purchaseOrderId, query.poId));
   if (query.warehouseId) where.push(eq(schema.goodsReceipts.warehouseId, query.warehouseId));
+  if (query.allowedWarehouseIds !== undefined && query.allowedWarehouseIds !== null) {
+    if (query.allowedWarehouseIds.size === 0) {
+      where.push(sql`false`);
+    } else {
+      where.push(inArray(schema.goodsReceipts.warehouseId, Array.from(query.allowedWarehouseIds)));
+    }
+  }
   where.push(eq(schema.goodsReceipts.organizationId, orgId));
 
   const result = await db.transaction(async (tx) => {

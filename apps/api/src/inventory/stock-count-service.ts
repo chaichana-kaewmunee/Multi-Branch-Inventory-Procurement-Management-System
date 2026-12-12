@@ -1,4 +1,4 @@
-import { and, count, desc, eq, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { auditService } from './audit.js';
 import { CounterService } from './counter.js';
@@ -400,7 +400,7 @@ export async function cancelStockCount(
 
 export async function listStockCounts(
   orgId: string,
-  query: { warehouseId?: string; status?: string; page?: number; limit?: number },
+  query: { warehouseId?: string; status?: string; page?: number; limit?: number; allowedWarehouseIds?: ReadonlySet<string> | null },
 ): Promise<Result<{ items: StockCountRow[]; total: number }>> {
   const db = getDb();
   const page = Math.max(1, query.page || 1);
@@ -410,6 +410,13 @@ export async function listStockCounts(
   const where: SQL[] = [eq(schema.stockCounts.organizationId, orgId)];
   if (query.warehouseId) where.push(eq(schema.stockCounts.warehouseId, query.warehouseId));
   if (query.status) where.push(eq(schema.stockCounts.status, query.status));
+  if (query.allowedWarehouseIds !== undefined && query.allowedWarehouseIds !== null) {
+    if (query.allowedWarehouseIds.size === 0) {
+      where.push(sql`false`);
+    } else {
+      where.push(inArray(schema.stockCounts.warehouseId, Array.from(query.allowedWarehouseIds)));
+    }
+  }
 
   const [totalRow] = await db
     .select({ count: count() })

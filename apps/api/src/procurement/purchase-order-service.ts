@@ -9,7 +9,7 @@
  * purchase_orders table has no submitted_at / approved_at / rejected_at / cancelled_at /
  * rejection_reason columns yet (schema gap).
  */
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { count } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import type { Tx } from '@stockflow/database';
@@ -30,6 +30,7 @@ export type ListPurchaseOrdersInput = {
   supplierId?: string;
   page?: number;
   limit?: number;
+  allowedWarehouseIds?: ReadonlySet<string> | null;
 };
 
 export const PO_STATUSES = [
@@ -212,6 +213,13 @@ export async function listPurchaseOrders(
   const where = [eq(schema.purchaseOrders.organizationId, orgId)];
   if (input.status) where.push(eq(schema.purchaseOrders.status, input.status));
   if (input.supplierId) where.push(eq(schema.purchaseOrders.supplierId, input.supplierId));
+  if (input.allowedWarehouseIds !== undefined && input.allowedWarehouseIds !== null) {
+    if (input.allowedWarehouseIds.size === 0) {
+      where.push(sql`false`);
+    } else {
+      where.push(inArray(schema.purchaseOrders.warehouseId, Array.from(input.allowedWarehouseIds)));
+    }
+  }
   const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
   const page = Math.max(input.page ?? 1, 1);
   const offset = (page - 1) * limit;

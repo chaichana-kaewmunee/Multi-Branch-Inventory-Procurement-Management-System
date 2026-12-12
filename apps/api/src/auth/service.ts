@@ -6,15 +6,17 @@
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '@stockflow/database';
 import { hashPassword, verifyPassword, generateToken, hashToken } from './crypto.js';
+import { SESSION_ABSOLUTE_MS } from './constants.js';
 import { env } from '../env.js';
 import { AuditService } from '../inventory/audit.js';
 import { sendAccountApprovedEmail } from '../notifications/email.js';
+
+export { SESSION_ABSOLUTE_MS } from './constants.js';
 
 function sessionSecret(): string {
   return env.sessionSecret;
 }
 
-export const SESSION_ABSOLUTE_MS = 12 * 60 * 60 * 1000;
 export const SESSION_IDLE_MS = 2 * 60 * 60 * 1000;
 export const LOCKOUT_THRESHOLD = 5;
 export const LOCKOUT_MS = 15 * 60 * 1000;
@@ -105,13 +107,23 @@ export async function login(input: {
 
   if (!user || !ok) {
     if (user) {
-      await db
+      const [updated] = await db
         .update(schema.users)
         .set({
           failedLoginCount: sql`CASE WHEN ${schema.users.failedLoginCount} + 1 >= ${LOCKOUT_THRESHOLD} THEN 0 ELSE ${schema.users.failedLoginCount} + 1 END`,
           lockedUntil: sql`CASE WHEN ${schema.users.failedLoginCount} + 1 >= ${LOCKOUT_THRESHOLD} THEN NOW() + (${LOCKOUT_MS} * INTERVAL '1 millisecond') ELSE ${schema.users.lockedUntil} END`,
         })
-        .where(eq(schema.users.id, user.id));
+        .where(eq(schema.users.id, user.id))
+        .returning({ lockedUntil: schema.users.lockedUntil });
+      const wasLocked = Boolean(updated?.lockedUntil && updated.lockedUntil > now);
+      await new AuditService().log({
+        organizationId: null,
+        userId: user.id,
+        action: wasLocked ? 'auth.account_locked' : 'auth.login_failed',
+        entityType: 'user',
+        entityId: user.id,
+        metadata: { email },
+      });
     }
     throw new AuthError(401, 'UNAUTHORIZED', INVALID_CREDENTIALS);
   }

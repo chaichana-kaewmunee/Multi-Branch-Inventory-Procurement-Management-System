@@ -22,7 +22,7 @@ async function gate(request: Request, permission: string) {
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
   }
-  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId };
+  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId, branchIds: result.access.branchIds };
 }
 
 export const auditRoutes = new Elysia({ prefix: '/api/v1' })
@@ -113,6 +113,11 @@ export const auditRoutes = new Elysia({ prefix: '/api/v1' })
     if (!g.ok) {
       set.status = g.status;
       return g.body;
+    }
+    if (g.branchIds.size > 0) {
+      // The ledger integrity check spans every warehouse in the organization.
+      set.status = 403;
+      return errorBody('FORBIDDEN', 'Organization-wide access is required for ledger reconciliation');
     }
     const result = await new StockReconciliationService().verifyAll(g.orgId);
     return { success: true, data: result };
