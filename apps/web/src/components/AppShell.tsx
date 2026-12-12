@@ -48,6 +48,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/reports', key: 'navReports' },
       { to: '/audit-logs', key: 'navAuditLogs' },
       { to: '/settings/users', key: 'navUserApprovals' },
+      { to: '/settings/access', key: 'navRolesAccess' },
       { to: '/settings/sessions', key: 'navSessions' },
     ],
   },

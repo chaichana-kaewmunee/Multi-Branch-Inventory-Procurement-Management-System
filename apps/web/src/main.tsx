@@ -16,6 +16,7 @@ import { ProductsPage } from './pages/ProductsPage';
 import { PurchaseOrdersPage } from './pages/PurchaseOrdersPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { RolesAccessPage } from './pages/RolesAccessPage';
 import { SessionsPage } from './pages/SessionsPage';
 import { StockCountsPage } from './pages/StockCountsPage';
 import { SuppliersPage } from './pages/SuppliersPage';
@@ -78,6 +79,7 @@ const router = createBrowserRouter([
       { path: 'reports', element: <ReportsPage /> },
       { path: 'audit-logs', element: <AuditLogsPage /> },
       { path: 'settings/users', element: <UsersApprovalPage /> },
+      { path: 'settings/access', element: <RolesAccessPage /> },
       { path: 'settings/sessions', element: <SessionsPage /> },
     ],
   },

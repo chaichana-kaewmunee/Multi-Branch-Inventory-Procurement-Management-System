@@ -33,6 +33,8 @@ services:
       NODE_ENV: production
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-STOCKFLOW <no-reply@stockflow.local>}
     ports:
       - "3000:3000"
 

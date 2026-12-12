@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "typeRoots": ["../../apps/api/node_modules/@types"],
+    "types": ["bun"]
+  },
+  "include": ["./**/*.ts"]
+}
