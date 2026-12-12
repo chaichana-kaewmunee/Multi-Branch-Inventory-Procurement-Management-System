@@ -3,7 +3,7 @@
  * logout and session revocation. Route handlers stay thin and call these.
  * Errors are domain-level and never reveal whether an email exists (I4).
  */
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '@stockflow/database';
 import { hashPassword, verifyPassword, generateToken, hashToken } from './crypto.js';
 import { env } from '../env.js';
@@ -52,6 +52,20 @@ export async function registerUser(input: {
   password: string;
   displayName: string;
 }): Promise<{ userId: string }> {
+  const pw = input.password;
+  if (
+    pw.length < 12 ||
+    !/[A-Z]/.test(pw) ||
+    !/[a-z]/.test(pw) ||
+    !/[0-9]/.test(pw) ||
+    !/[^A-Za-z0-9]/.test(pw)
+  ) {
+    throw new AuthError(
+      422,
+      'VALIDATION_ERROR',
+      'Password must be at least 12 characters and include uppercase, lowercase, number, and special character',
+    );
+  }
   const db = getDb();
   const email = input.email.trim().toLowerCase();
   const passwordHash = await hashPassword(input.password);
@@ -242,24 +256,52 @@ export async function listSessions(userId: string) {
     .orderBy(schema.sessions.createdAt);
 }
 
-export async function listUsers(statusFilter?: 'pending' | 'active' | 'rejected') {
+export async function listUsers(organizationId: string, statusFilter?: 'pending' | 'active' | 'rejected') {
   const db = getDb();
-  const baseQuery = db
-    .select({
-      id: schema.users.id,
-      email: schema.users.email,
-      displayName: schema.users.displayName,
-      status: schema.users.status,
-      approvedBy: schema.users.approvedBy,
-      approvedAt: schema.users.approvedAt,
-      createdAt: schema.users.createdAt,
-    })
-    .from(schema.users);
+  const baseSelect = {
+    id: schema.users.id,
+    email: schema.users.email,
+    displayName: schema.users.displayName,
+    status: schema.users.status,
+    approvedBy: schema.users.approvedBy,
+    approvedAt: schema.users.approvedAt,
+    createdAt: schema.users.createdAt,
+  };
+
+  if (statusFilter === 'pending') {
+    return db
+      .select(baseSelect)
+      .from(schema.users)
+      .where(eq(schema.users.status, 'pending'))
+      .orderBy(desc(schema.users.createdAt));
+  }
+
+  // Scope non-pending users strictly to the caller's organization (prevents cross-tenant enumeration)
+  const orgMembers = await db
+    .select({ userId: schema.memberships.userId })
+    .from(schema.memberships)
+    .where(eq(schema.memberships.organizationId, organizationId));
+  const orgUserIds = orgMembers.map((m) => m.userId);
 
   if (statusFilter) {
-    return baseQuery.where(eq(schema.users.status, statusFilter)).orderBy(desc(schema.users.createdAt));
+    if (orgUserIds.length === 0) return [];
+    return db
+      .select(baseSelect)
+      .from(schema.users)
+      .where(and(eq(schema.users.status, statusFilter), inArray(schema.users.id, orgUserIds)))
+      .orderBy(desc(schema.users.createdAt));
   }
-  return baseQuery.orderBy(desc(schema.users.createdAt));
+
+  const scopeCondition =
+    orgUserIds.length > 0
+      ? or(eq(schema.users.status, 'pending'), inArray(schema.users.id, orgUserIds))
+      : eq(schema.users.status, 'pending');
+
+  return db
+    .select(baseSelect)
+    .from(schema.users)
+    .where(scopeCondition)
+    .orderBy(desc(schema.users.createdAt));
 }
 
 export async function approveUser(input: {
@@ -282,8 +324,8 @@ export async function approveUser(input: {
     if (!existing) {
       throw new AuthError(404, 'NOT_FOUND', 'User not found');
     }
-    if (existing.status === 'active') {
-      throw new AuthError(409, 'CONFLICT', 'User is already active');
+    if (existing.status !== 'pending') {
+      throw new AuthError(409, 'CONFLICT', 'Only pending users can be approved');
     }
 
     const now = new Date();
@@ -378,6 +420,9 @@ export async function rejectUser(input: {
 
     if (!existing) {
       throw new AuthError(404, 'NOT_FOUND', 'User not found');
+    }
+    if (existing.status !== 'pending') {
+      throw new AuthError(409, 'CONFLICT', 'Only pending users can be rejected');
     }
 
     const [updated] = await tx

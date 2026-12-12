@@ -35,7 +35,7 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
         set.status = g.status;
         return g.body;
       }
-      const items = await listUsers(query.status);
+      const items = await listUsers(g.orgId, query.status);
       return { success: true, data: { items } };
     },
     {
@@ -175,15 +175,68 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
         return errorBody('VALIDATION_ERROR', 'Invalid role');
       }
 
+      // Enforce owner-only guard for assigning or modifying the 'owner' role
+      const [callerMembership] = await db
+        .select({ id: schema.memberships.id })
+        .from(schema.memberships)
+        .where(and(eq(schema.memberships.organizationId, g.orgId), eq(schema.memberships.userId, g.userId)));
+
+      const callerRoles = callerMembership
+        ? await db
+            .select({ name: schema.roles.name })
+            .from(schema.membershipRoles)
+            .innerJoin(schema.roles, eq(schema.roles.id, schema.membershipRoles.roleId))
+            .where(eq(schema.membershipRoles.membershipId, callerMembership.id))
+        : [];
+      const callerIsOwner = callerRoles.some((r) => r.name === 'owner');
+
+      const targetRoles = await db
+        .select({ name: schema.roles.name })
+        .from(schema.membershipRoles)
+        .innerJoin(schema.roles, eq(schema.roles.id, schema.membershipRoles.roleId))
+        .where(eq(schema.membershipRoles.membershipId, membership.id));
+      const targetIsOwner = targetRoles.some((r) => r.name === 'owner');
+
+      if ((body.roleName === 'owner' || targetIsOwner) && !callerIsOwner) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Only an organization owner can assign or modify the owner role');
+      }
+
+      if (targetIsOwner && body.roleName !== 'owner') {
+        const orgOwners = await db
+          .select({ membershipId: schema.memberships.id })
+          .from(schema.memberships)
+          .innerJoin(schema.membershipRoles, eq(schema.membershipRoles.membershipId, schema.memberships.id))
+          .innerJoin(schema.roles, eq(schema.roles.id, schema.membershipRoles.roleId))
+          .where(and(eq(schema.memberships.organizationId, g.orgId), eq(schema.roles.name, 'owner')));
+        if (orgOwners.length <= 1) {
+          set.status = 409;
+          return errorBody('CONFLICT', 'Cannot demote the last owner of the organization');
+        }
+      }
+
+      // Validate that every requested branchId belongs to g.orgId (prevents cross-tenant branch injection)
+      const uniqueBranchIds = Array.from(new Set(body.branchIds));
+      if (uniqueBranchIds.length > 0) {
+        const validBranches = await db
+          .select({ id: schema.branches.id })
+          .from(schema.branches)
+          .where(and(eq(schema.branches.organizationId, g.orgId), inArray(schema.branches.id, uniqueBranchIds)));
+        if (validBranches.length !== uniqueBranchIds.length) {
+          set.status = 400;
+          return errorBody('VALIDATION_ERROR', 'One or more branch IDs do not belong to this organization');
+        }
+      }
+
       await db.transaction(async (tx) => {
         await tx.delete(schema.membershipRoles).where(eq(schema.membershipRoles.membershipId, membership.id));
         await tx.insert(schema.membershipRoles).values({ membershipId: membership.id, roleId: role.id });
 
         await tx.delete(schema.userBranchAccess).where(eq(schema.userBranchAccess.membershipId, membership.id));
-        if (body.branchIds.length > 0) {
+        if (uniqueBranchIds.length > 0) {
           await tx
             .insert(schema.userBranchAccess)
-            .values(body.branchIds.map((branchId) => ({ membershipId: membership.id, branchId })))
+            .values(uniqueBranchIds.map((branchId) => ({ membershipId: membership.id, branchId })))
             .onConflictDoNothing();
         }
 
