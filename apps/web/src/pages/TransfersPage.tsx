@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, ConfirmDialog, DataTable, statusToBadgeVariant, useToastStore } from '../components/ui';
+import { DocumentDetailDrawer } from '../components/DocumentDetailDrawer';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { useT } from '../lib/i18n';
 
@@ -17,6 +18,7 @@ export function TransfersPage() {
   const pushToast = useToastStore((s) => s.push);
 
   const [confirmOp, setConfirmOp] = useState<{ tr: TransferRow; op: 'dispatch' | 'receive' | 'cancel' } | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const transfers = useQuery({
     queryKey: ['transfers'],
@@ -43,6 +45,7 @@ export function TransfersPage() {
       <DataTable
         rows={transfers.data?.items ?? []}
         rowKey={(tr) => tr.id}
+        onRowClick={(tr) => setSelectedId(tr.id)}
         loading={transfers.isLoading}
         error={transfers.isError ? transfers.error.message : null}
         onRetry={() => void transfers.refetch()}
@@ -87,6 +90,13 @@ export function TransfersPage() {
             ),
           },
         ]}
+      />
+
+      <DocumentDetailDrawer
+        open={selectedId !== null}
+        onClose={() => setSelectedId(null)}
+        title={t('navTransfers')}
+        endpoint={selectedId ? `/inventory/transfers/${selectedId}` : null}
       />
 
       <ConfirmDialog

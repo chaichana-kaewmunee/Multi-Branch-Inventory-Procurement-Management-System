@@ -11,6 +11,7 @@ import {
   statusToBadgeVariant,
   useToastStore,
 } from '../components/ui';
+import { DocumentDetailDrawer } from '../components/DocumentDetailDrawer';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { useT } from '../lib/i18n';
 
@@ -30,6 +31,7 @@ export function StockCountsPage() {
 
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmOp, setConfirmOp] = useState<{ count: StockCountRow; op: 'submit' | 'reconcile' | 'cancel' } | null>(null);
   const [warehouseId, setWarehouseId] = useState('');
   const [referencePeriod, setReferencePeriod] = useState('2026-12');
@@ -108,6 +110,7 @@ export function StockCountsPage() {
       <DataTable
         rows={counts.data?.items ?? []}
         rowKey={(c) => c.id}
+        onRowClick={(c) => setSelectedId(c.id)}
         loading={counts.isLoading}
         error={counts.isError ? counts.error.message : null}
         onRetry={() => void counts.refetch()}
@@ -192,6 +195,13 @@ export function StockCountsPage() {
           )}
         </form>
       </Drawer>
+
+      <DocumentDetailDrawer
+        open={selectedId !== null}
+        onClose={() => setSelectedId(null)}
+        title={t('navStockCounts')}
+        endpoint={selectedId ? `/api/v1/stock-counts/${selectedId}` : null}
+      />
 
       <ConfirmDialog
         open={confirmOp !== null}

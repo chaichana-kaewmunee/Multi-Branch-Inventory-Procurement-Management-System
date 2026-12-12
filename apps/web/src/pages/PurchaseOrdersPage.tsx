@@ -11,6 +11,7 @@ import {
   statusToBadgeVariant,
   useToastStore,
 } from '../components/ui';
+import { DocumentDetailDrawer } from '../components/DocumentDetailDrawer';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { useT } from '../lib/i18n';
 
@@ -34,6 +35,7 @@ export function PurchaseOrdersPage() {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmOp, setConfirmOp] = useState<{ po: PurchaseOrderRow; action: 'submit' | 'approve' | 'cancel' } | null>(null);
   const [supplierId, setSupplierId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
@@ -157,6 +159,7 @@ export function PurchaseOrdersPage() {
       <DataTable
         rows={pos.data?.items ?? []}
         rowKey={(po) => po.id}
+        onRowClick={(po) => setSelectedId(po.id)}
         loading={pos.isLoading}
         error={pos.isError ? pos.error.message : null}
         onRetry={() => void pos.refetch()}
@@ -249,6 +252,13 @@ export function PurchaseOrdersPage() {
           )}
         </form>
       </Drawer>
+
+      <DocumentDetailDrawer
+        open={selectedId !== null}
+        onClose={() => setSelectedId(null)}
+        title={t('navPurchaseOrders')}
+        endpoint={selectedId ? `/api/v1/purchase-orders/${selectedId}` : null}
+      />
 
       <ConfirmDialog
         open={confirmOp !== null}

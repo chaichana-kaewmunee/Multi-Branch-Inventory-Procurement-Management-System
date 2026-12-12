@@ -39,6 +39,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/transfers', key: 'navTransfers' },
       { to: '/stock-counts', key: 'navStockCounts' },
+      { to: '/adjustments', key: 'navAdjustments' },
     ],
   },
   {

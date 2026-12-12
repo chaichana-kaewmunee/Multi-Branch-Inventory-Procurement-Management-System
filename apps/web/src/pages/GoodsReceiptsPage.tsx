@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, ConfirmDialog, DataTable, statusToBadgeVariant, useToastStore } from '../components/ui';
+import { DocumentDetailDrawer } from '../components/DocumentDetailDrawer';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { useT } from '../lib/i18n';
 
@@ -17,6 +18,7 @@ export function GoodsReceiptsPage() {
   const pushToast = useToastStore((s) => s.push);
 
   const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmOp, setConfirmOp] = useState<{ grn: GoodsReceiptRow; op: 'post' | 'cancel' } | null>(null);
 
   const grns = useQuery({
@@ -48,6 +50,7 @@ export function GoodsReceiptsPage() {
       <DataTable
         rows={grns.data?.items ?? []}
         rowKey={(g) => g.id}
+        onRowClick={(g) => setSelectedId(g.id)}
         loading={grns.isLoading}
         error={grns.isError ? grns.error.message : null}
         onRetry={() => void grns.refetch()}
@@ -87,6 +90,13 @@ export function GoodsReceiptsPage() {
               ),
           },
         ]}
+      />
+
+      <DocumentDetailDrawer
+        open={selectedId !== null}
+        onClose={() => setSelectedId(null)}
+        title={t('navGoodsReceipts')}
+        endpoint={selectedId ? `/api/v1/goods-receipts/${selectedId}` : null}
       />
 
       <ConfirmDialog
