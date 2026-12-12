@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, ConfirmDialog, DataTable, Drawer, Input, Select, statusToBadgeVariant, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { downloadCsv } from '../lib/csv';
 import { useT } from '../lib/i18n';
 
 interface ProductRow {
@@ -132,6 +133,20 @@ export function ProductsPage() {
             placeholder={`${t('sku')} / ${t('product')}...`}
             className="sf-focus-ring w-56 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-subtle)]"
           />
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              downloadCsv(
+                `products-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['sku', 'name', 'status', 'createdAt'],
+                items.map((p) => [p.sku, p.name, p.status, p.createdAt]),
+              )
+            }
+            disabled={items.length === 0}
+          >
+            Export CSV
+          </Button>
           <Button size="sm" onClick={startCreate}>
             + New Product
           </Button>

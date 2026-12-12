@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, ConfirmDialog, DataTable, Drawer, Input, Select, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { downloadCsv } from '../lib/csv';
 import { useT } from '../lib/i18n';
 
 interface WarehouseRow {
@@ -88,18 +89,34 @@ export function WarehousesPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navWarehouses')}</h1>
-        <Button
-          size="sm"
-          onClick={() => {
-            setBranchId(branches.data?.[0]?.id ?? '');
-            setCode('');
-            setName('');
-            setFormError(null);
-            setDrawerOpen(true);
-          }}
-        >
-          + New Warehouse
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              downloadCsv(
+                `warehouses-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['code', 'name', 'active'],
+                (warehouses.data ?? []).map((w) => [w.code, w.name, w.isActive ? 'active' : 'inactive']),
+              )
+            }
+            disabled={(warehouses.data ?? []).length === 0}
+          >
+            Export CSV
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              setBranchId(branches.data?.[0]?.id ?? '');
+              setCode('');
+              setName('');
+              setFormError(null);
+              setDrawerOpen(true);
+            }}
+          >
+            + New Warehouse
+          </Button>
+        </div>
       </div>
 
       <DataTable

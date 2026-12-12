@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState } from './AsyncState';
-import { Badge, Drawer, statusToBadgeVariant } from './ui';
+import { Badge, Button, Drawer, statusToBadgeVariant } from './ui';
 import { apiRequest } from '../lib/api';
 
 interface DocumentDetailDrawerProps {
@@ -38,6 +38,13 @@ export function DocumentDetailDrawer({ open, onClose, title, endpoint }: Documen
       title={title}
       subtitle={doc?.documentNo ?? doc?.referencePeriod ?? undefined}
       widthClassName="max-w-xl"
+      headerActions={
+        doc ? (
+          <Button size="sm" variant="secondary" onClick={() => window.print()}>
+            🖨 Print / PDF
+          </Button>
+        ) : undefined
+      }
     >
       {detail.isLoading ? (
         <LoadingState />

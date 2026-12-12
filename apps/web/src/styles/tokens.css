@@ -151,6 +151,44 @@
   box-shadow: var(--focus-ring);
 }
 
+/* Print: only the open drawer (document detail) is printed, always in light colours. */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .sf-print-area,
+  .sf-print-area * {
+    visibility: visible !important;
+  }
+
+  .sf-print-area {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .sf-print-area * {
+    color: #111827 !important;
+    background: transparent !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  .sf-no-print {
+    display: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

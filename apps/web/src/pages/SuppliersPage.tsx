@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, ConfirmDialog, DataTable, Drawer, Input, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { downloadCsv } from '../lib/csv';
 import { useT } from '../lib/i18n';
 
 interface SupplierRow {
@@ -105,9 +106,25 @@ export function SuppliersPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navSuppliers')}</h1>
-        <Button size="sm" onClick={startCreate}>
-          + New Supplier
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              downloadCsv(
+                `suppliers-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['name', 'email', 'phone', 'active'],
+                items.map((s) => [s.name, s.email ?? '', s.phone ?? '', s.isActive ? 'active' : 'inactive']),
+              )
+            }
+            disabled={items.length === 0}
+          >
+            Export CSV
+          </Button>
+          <Button size="sm" onClick={startCreate}>
+            + New Supplier
+          </Button>
+        </div>
       </div>
 
       <DataTable

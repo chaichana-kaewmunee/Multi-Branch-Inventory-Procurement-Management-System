@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Badge, DataTable } from '../components/ui';
+import { Badge, Button, DataTable, useToastStore } from '../components/ui';
 import { apiRequest } from '../lib/api';
+import { downloadCsv } from '../lib/csv';
 import { useT } from '../lib/i18n';
 
 interface AuditLogRow {
@@ -19,6 +20,8 @@ export function AuditLogsPage() {
   const [entityType, setEntityType] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const pushToast = useToastStore((s) => s.push);
 
   const params = new URLSearchParams({ page: String(page), limit: '25' });
   if (entityType) params.set('entityType', entityType);
@@ -31,6 +34,25 @@ export function AuditLogsPage() {
       apiRequest<{ items: AuditLogRow[]; total: number }>(`/api/v1/audit-logs?${params.toString()}`),
   });
 
+  async function exportCsv() {
+    setExporting(true);
+    try {
+      const p = new URLSearchParams(params);
+      p.set('page', '1');
+      p.set('limit', '200');
+      const res = await apiRequest<{ items: AuditLogRow[] }>(`/api/v1/audit-logs?${p.toString()}`);
+      downloadCsv(
+        `audit-logs-${new Date().toISOString().slice(0, 10)}.csv`,
+        ['createdAt', 'action', 'entityType', 'entityId', 'userId'],
+        res.items.map((r) => [r.createdAt, r.action, r.entityType, r.entityId, r.userId]),
+      );
+    } catch {
+      pushToast(t('errorGeneric'), 'danger');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -41,6 +63,9 @@ export function AuditLogsPage() {
           <p className="text-xs text-[var(--ink-muted)]">{t('auditLogsSubtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="secondary" loading={exporting} onClick={() => void exportCsv()}>
+            Export CSV (max 200)
+          </Button>
           <select
             value={entityType}
             onChange={(e) => {
