@@ -151,7 +151,11 @@ export async function recordStockCountItems(
         ))
         .limit(1);
 
-      const formatted = Number(item.countedQuantity).toFixed(3);
+      const rawQty = String(item.countedQuantity).trim();
+      if (!/^\d+(\.\d{1,3})?$/.test(rawQty)) {
+        return fail(400, 'VALIDATION_ERROR', 'countedQuantity must be a non-negative decimal with up to 3 places');
+      }
+      const formatted = Number(rawQty).toFixed(3);
       if (existing) {
         await tx
           .update(schema.stockCountItems)

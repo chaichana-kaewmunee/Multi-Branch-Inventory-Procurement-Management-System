@@ -184,12 +184,37 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
     }
     const { getDb, schema } = await import('@stockflow/database');
-    const { desc } = await import('drizzle-orm');
+    const { desc, inArray, or } = await import('drizzle-orm');
     const db = getDb();
+    let allowedWhIds: string[] | null = null;
+    if (authResult.access.branchIds.size > 0) {
+      const whs = await db
+        .select({ id: schema.warehouses.id })
+        .from(schema.warehouses)
+        .where(
+          and(
+            eq(schema.warehouses.organizationId, authResult.access.organizationId),
+            inArray(schema.warehouses.branchId, Array.from(authResult.access.branchIds)),
+          ),
+        );
+      allowedWhIds = whs.map((w) => w.id);
+      if (allowedWhIds.length === 0) {
+        return { success: true, data: { items: [] } };
+      }
+    }
+    const whereClause = allowedWhIds
+      ? and(
+          eq(schema.stockTransfers.organizationId, authResult.access.organizationId),
+          or(
+            inArray(schema.stockTransfers.sourceWarehouseId, allowedWhIds),
+            inArray(schema.stockTransfers.destinationWarehouseId, allowedWhIds),
+          ),
+        )
+      : eq(schema.stockTransfers.organizationId, authResult.access.organizationId);
     const items = await db
       .select()
       .from(schema.stockTransfers)
-      .where(eq(schema.stockTransfers.organizationId, session.activeOrganizationId!))
+      .where(whereClause)
       .orderBy(desc(schema.stockTransfers.createdAt))
       .limit(50);
     return { success: true, data: { items } };

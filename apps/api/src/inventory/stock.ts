@@ -69,8 +69,27 @@ export class InactiveProductError extends Error {
   }
 }
 
+export class InactiveWarehouseError extends Error {
+  constructor() {
+    super('Warehouse is inactive');
+    this.name = 'InactiveWarehouseError';
+  }
+}
+
+export async function lockActiveWarehouse(tx: StockTx, organizationId: string, warehouseId: string): Promise<void> {
+  const [wh] = await tx
+    .select({ isActive: schema.warehouses.isActive })
+    .from(schema.warehouses)
+    .where(and(eq(schema.warehouses.id, warehouseId), eq(schema.warehouses.organizationId, organizationId)))
+    .limit(1)
+    .for('update');
+  if (!wh) throw new Error('Warehouse not found');
+  if (!wh.isActive) throw new InactiveWarehouseError();
+}
+
 async function applyPosting(tx: StockTx, p: StockPosting): Promise<{ quantity: string }> {
   await lockActiveProduct(tx, p.organizationId, p.productId);
+  await lockActiveWarehouse(tx, p.organizationId, p.warehouseId);
 
   await tx
     .insert(schema.stockBalances)

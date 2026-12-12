@@ -77,6 +77,7 @@ export class AdjustmentService {
         .for('update');
       if (!adj) throw new Error('Adjustment not found');
       if (adj.status !== 'draft') throw new Error('Adjustment is already posted or cancelled');
+      if (adj.createdBy === userId) throw new Error('Creator cannot post their own adjustment');
 
       const items = await tx.select().from(schema.inventoryAdjustmentItems).where(eq(schema.inventoryAdjustmentItems.adjustmentId, id));
 
