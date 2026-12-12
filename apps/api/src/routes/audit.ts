@@ -2,7 +2,7 @@ import { Elysia, t } from 'elysia';
 import { and, count, desc, eq, gte, lte, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { requireSession } from './auth.js';
-import { authorize } from '../auth/rbac.js';
+import { authorize, resolveAllowedWarehouseIds } from '../auth/rbac.js';
 import { StockReconciliationService } from '../inventory/reconciliation.js';
 
 function errorBody(code: string, message: string) {
@@ -114,11 +114,7 @@ export const auditRoutes = new Elysia({ prefix: '/api/v1' })
       set.status = g.status;
       return g.body;
     }
-    if (g.branchIds.size > 0) {
-      // The ledger integrity check spans every warehouse in the organization.
-      set.status = 403;
-      return errorBody('FORBIDDEN', 'Organization-wide access is required for ledger reconciliation');
-    }
-    const result = await new StockReconciliationService().verifyAll(g.orgId);
+    const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds);
+    const result = await new StockReconciliationService().verifyAll(g.orgId, allowedWh);
     return { success: true, data: result };
   });

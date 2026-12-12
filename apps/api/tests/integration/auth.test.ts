@@ -36,6 +36,7 @@ describe('revoked session (SEC-19)', () => {
   it('returns no session for a token after it has been revoked', async () => {
     const email = emailFor('revoke');
     const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'Revoke' });
+    await getDb().update(schema.users).set({ status: 'active' }).where(eq(schema.users.id, userId));
     const issued = await login({ email, password: PASSWORD });
 
     const before = await resolveSession(issued.token);

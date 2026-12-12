@@ -168,8 +168,9 @@ describe('Stock Count HTTP', () => {
     const adjustmentId = reconciled.data!.adjustmentId as string;
     expect(adjustmentId).toBeTruthy();
 
-    // Post the generated adjustment
-    const postAdjRes = await req('POST', `/inventory/adjustments/${adjustmentId}/post`, sMgr, orgA, {});
+    // Post the generated adjustment (Separation of Duties: different approver/poster)
+    const sPoster = await userWithRole('sc-poster', 'manager');
+    const postAdjRes = await req('POST', `/inventory/adjustments/${adjustmentId}/post`, sPoster, orgA, {});
     expect(postAdjRes.status).toBe(200);
 
     const [bal] = await db

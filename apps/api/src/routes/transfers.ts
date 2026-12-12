@@ -1,5 +1,6 @@
 import { Elysia, t } from 'elysia';
 import { TransferError, TransferService } from '../inventory/transfer.js';
+import { InsufficientStockError } from '../inventory/stock.js';
 import { authorize, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
 import { requireSession } from '../routes/auth.js';
 import { eq, and } from 'drizzle-orm';
@@ -66,6 +67,10 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
         set.status = e.status;
         return { success: false, error: { code: e.code, message: e.message } };
       }
+      if (e instanceof InsufficientStockError) {
+        set.status = 400;
+        return { success: false, error: { code: 'INSUFFICIENT_STOCK', message: e.message } };
+      }
       set.status = 400;
       return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };
     }
@@ -104,6 +109,10 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
         set.status = e.status;
         return { success: false, error: { code: e.code, message: e.message } };
       }
+      if (e instanceof InsufficientStockError) {
+        set.status = 400;
+        return { success: false, error: { code: 'INSUFFICIENT_STOCK', message: e.message } };
+      }
       set.status = 400;
       return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };
     }
@@ -140,6 +149,10 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
         set.status = e.status;
         return { success: false, error: { code: e.code, message: e.message } };
       }
+      if (e instanceof InsufficientStockError) {
+        set.status = 400;
+        return { success: false, error: { code: 'INSUFFICIENT_STOCK', message: e.message } };
+      }
       set.status = 400;
       return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };
     }
@@ -167,6 +180,10 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       if (e instanceof TransferError) {
         set.status = e.status;
         return { success: false, error: { code: e.code, message: e.message } };
+      }
+      if (e instanceof InsufficientStockError) {
+        set.status = 400;
+        return { success: false, error: { code: 'INSUFFICIENT_STOCK', message: e.message } };
       }
       set.status = 400;
       return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };

@@ -28,8 +28,15 @@ async function makeOrg(tag: string): Promise<string> {
   return o!.id;
 }
 
+async function registerActive(email: string, displayName: string) {
+  const res = await registerUser({ email, password: PASSWORD, displayName });
+  await db.update(schema.users).set({ status: 'active' }).where(eq(schema.users.id, res.userId));
+  return res;
+}
+
 /** Logs in and returns the new session id; optionally sets its active organization. */
 async function loginWithOrg(email: string, orgId: string | null) {
+  await db.update(schema.users).set({ status: 'active' }).where(eq(schema.users.email, email));
   const issued = await login({ email, password: PASSWORD });
   if (orgId) {
     await db
@@ -50,7 +57,7 @@ async function auditRowsFor(entityId: string) {
 describe('auth audit: login (BR-026)', () => {
   it('writes auth.login with organization_id NULL when no org is selected', async () => {
     const email = emailFor('login-noorg');
-    const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'NoOrg' });
+    const { userId } = await registerActive(email, 'NoOrg');
     const issued = await login({ email, password: PASSWORD });
 
     const rows = await auditRowsFor(issued.sessionId);

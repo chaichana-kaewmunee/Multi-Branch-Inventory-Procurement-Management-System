@@ -1,0 +1,18 @@
+# STOCKFLOW Production HTTPS Reverse Proxy (Caddy)
+# Replace stockflow.example.com with your real domain (DNS A record pointing to this server).
+# Caddy automatically provisions and renews Let's Encrypt TLS certificates.
+
+{$STOCKFLOW_DOMAIN:stockflow.example.com} {
+  encode zstd gzip
+
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    X-Frame-Options "DENY"
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    -Server
+  }
+
+  reverse_proxy web:80
+}

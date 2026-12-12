@@ -2,6 +2,7 @@ import { Elysia, t } from 'elysia';
 import { authorize, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
 import { requireSession } from '../routes/auth.js';
 import { AdjustmentService } from '../inventory/adjustment.js';
+import { InsufficientStockError } from '../inventory/stock.js';
 
 export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
   .derive(async ({ request, set }) => {
@@ -88,6 +89,10 @@ export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
       if (e instanceof Error && e.message === 'Adjustment not found') {
         set.status = 404;
         return { success: false, error: { code: 'NOT_FOUND', message: e.message } };
+      }
+      if (e instanceof InsufficientStockError) {
+        set.status = 400;
+        return { success: false, error: { code: 'INSUFFICIENT_STOCK', message: e.message } };
       }
       set.status = 400;
       return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid adjustment request' } };

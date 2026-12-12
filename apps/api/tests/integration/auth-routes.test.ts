@@ -7,7 +7,8 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { Elysia } from 'elysia';
-import { closeDb } from '@stockflow/database';
+import { eq } from 'drizzle-orm';
+import { closeDb, getDb, schema } from '@stockflow/database';
 import { authRoutes } from '../../src/routes/auth.js';
 
 const app = new Elysia().use(authRoutes);
@@ -64,6 +65,7 @@ describe('auth routes', () => {
       displayName: 'Route Test',
     });
     expect(reg.status).toBe(201);
+    await getDb().update(schema.users).set({ status: 'active' }).where(eq(schema.users.email, email));
 
     const res = await post('/api/v1/auth/login', { email, password: PASSWORD });
     expect(res.status).toBe(200);

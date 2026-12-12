@@ -143,7 +143,8 @@ describe('Adjustment HTTP', () => {
     const draft = await json(draftRes);
     const adjId = draft.data!.id as string;
 
-    const postRes = await req('POST', `/inventory/adjustments/${adjId}/post`, s, orgA);
+    const poster = await userWithRole('mgr-post-2', 'manager');
+    const postRes = await req('POST', `/inventory/adjustments/${adjId}/post`, poster, orgA);
     const posted = await json(postRes);
     if (postRes.status !== 200) {
       console.error('Post error:', posted.error);
@@ -184,7 +185,8 @@ describe('Adjustment HTTP', () => {
     const draft = await json(draftRes);
     const adjId = draft.data!.id;
 
-    const postRes = await req('POST', `/inventory/adjustments/${adjId}/post`, s, orgA);
+    const poster = await userWithRole('mgr-neg-2', 'manager');
+    const postRes = await req('POST', `/inventory/adjustments/${adjId}/post`, poster, orgA);
     expect(postRes.status).toBe(400);
     expect((await json(postRes)).error?.message).toMatch(/Insufficient stock/);
 
@@ -215,11 +217,12 @@ describe('Adjustment HTTP', () => {
       drafts.push(d.data);
     }
 
+    const seqPoster = await userWithRole('mgr-seq-2', 'manager');
     const postedNos: string[] = [];
     for (const d of drafts) {
       if (!d) continue;
       const adj = d as Record<string, unknown>;
-      const res = await req('POST', `/inventory/adjustments/${adj.id}/post`, s, orgA);
+      const res = await req('POST', `/inventory/adjustments/${adj.id}/post`, seqPoster, orgA);
       const posted = await json(res);
       if (res.status !== 200) {
         console.error('Post error for draft', adj.id, posted.error);

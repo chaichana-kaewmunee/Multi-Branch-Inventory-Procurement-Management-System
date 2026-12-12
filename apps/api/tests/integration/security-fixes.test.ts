@@ -204,9 +204,10 @@ describe('Security audit regression fixes', () => {
       items: [{ productId: productA, quantityChange: '5', reason: 'test' }],
     });
 
+    const sPoster = await userWithRole('adj-poster', 'manager');
     const results = await Promise.allSettled([
-      AdjustmentService.post(adj.id, sMgr.userId, orgA),
-      AdjustmentService.post(adj.id, sMgr.userId, orgA),
+      AdjustmentService.post(adj.id, sPoster.userId, orgA),
+      AdjustmentService.post(adj.id, sPoster.userId, orgA),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);

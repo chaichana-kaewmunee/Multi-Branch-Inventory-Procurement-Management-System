@@ -114,7 +114,8 @@ describe('posting refuses an inactive product', () => {
       items: [{ productId: p, quantityChange: '3', reason: 'count' }],
     });
 
-    await expect(AdjustmentService.post(adj.id, actor, org)).rejects.toBeInstanceOf(
+    const poster = crypto.randomUUID();
+    await expect(AdjustmentService.post(adj.id, poster, org)).rejects.toBeInstanceOf(
       InactiveProductError,
     );
 

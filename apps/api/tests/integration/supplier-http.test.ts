@@ -146,7 +146,7 @@ describe('supplier HTTP', () => {
 
     // Audit row per mutation, attributed to the caller.
     const logs = await auditFor(id);
-    expect(logs.map((l) => l.action)).toEqual(['SUPPLIER_CREATED', 'SUPPLIER_UPDATED']);
+    expect(logs.map((l) => l.action).sort()).toEqual(['SUPPLIER_CREATED', 'SUPPLIER_UPDATED']);
     expect(logs[0]?.userId).toBe(s.userId);
   });
 

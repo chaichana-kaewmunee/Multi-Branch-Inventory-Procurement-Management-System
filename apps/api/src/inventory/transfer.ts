@@ -98,8 +98,8 @@ export class TransferService {
         .limit(1)
         .for('update');
 
-      if (!transfer) throw new Error('Transfer not found');
-      if (transfer.status !== 'draft') throw new Error('Only draft transfers can be dispatched');
+      if (!transfer) throw new TransferError(404, 'NOT_FOUND', 'Transfer not found');
+      if (transfer.status !== 'draft') throw new TransferError(400, 'INVALID_STATE', 'Only draft transfers can be dispatched');
 
       const items = await tx.select().from(schema.stockTransferItems).where(eq(schema.stockTransferItems.stockTransferId, id));
       const docNo = await CounterService.increment(tx, organizationId, 'TRF', new Date().getFullYear());
@@ -157,8 +157,8 @@ export class TransferService {
         .limit(1)
         .for('update');
 
-      if (!transfer) throw new Error('Transfer not found');
-      if (transfer.status !== 'dispatched') throw new Error('Only dispatched transfers can be received');
+      if (!transfer) throw new TransferError(404, 'NOT_FOUND', 'Transfer not found');
+      if (transfer.status !== 'dispatched') throw new TransferError(400, 'INVALID_STATE', 'Only dispatched transfers can be received');
 
       const items = await tx.select().from(schema.stockTransferItems).where(eq(schema.stockTransferItems.stockTransferId, id));
 
