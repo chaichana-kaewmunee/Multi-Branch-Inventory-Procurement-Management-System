@@ -1,5 +1,7 @@
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState } from '../components/AsyncState';
+import { Badge, DataTable } from '../components/ui';
 import { apiRequest } from '../lib/api';
 import { useT } from '../lib/i18n';
 
@@ -42,67 +44,96 @@ export function DashboardPage() {
 
   const d = dash.data;
   const cards = [
-    { label: t('kpiActiveProducts'), value: d.activeProducts },
-    { label: t('kpiActiveWarehouses'), value: d.activeWarehouses },
-    { label: t('kpiTotalStockUnits'), value: d.totalStockUnits },
-    { label: t('kpiOpenPurchaseOrders'), value: d.openPurchaseOrders },
-    { label: t('kpiPendingTransfers'), value: d.pendingTransfers },
-    { label: t('kpiLowStockItems'), value: d.lowStockItems },
-    { label: t('kpiTotalMovements'), value: d.totalMovements },
+    { label: t('kpiActiveProducts'), value: d.activeProducts, to: '/products' },
+    { label: t('kpiActiveWarehouses'), value: d.activeWarehouses, to: '/warehouses' },
+    { label: t('kpiTotalStockUnits'), value: d.totalStockUnits, to: '/reports' },
+    { label: t('kpiOpenPurchaseOrders'), value: d.openPurchaseOrders, to: '/purchase-orders' },
+    { label: t('kpiPendingTransfers'), value: d.pendingTransfers, to: '/transfers' },
+    { label: t('kpiLowStockItems'), value: d.lowStockItems, to: '/reports', alert: d.lowStockItems > 0 },
+    { label: t('kpiTotalMovements'), value: d.totalMovements, to: '/reports' },
+  ];
+
+  const quickActions = [
+    { to: '/products', label: t('navProducts') },
+    { to: '/purchase-orders', label: t('navPurchaseOrders') },
+    { to: '/goods-receipts', label: t('navGoodsReceipts') },
+    { to: '/transfers', label: t('navTransfers') },
+    { to: '/stock-counts', label: t('navStockCounts') },
+    { to: '/reports', label: t('navReports') },
   ];
 
   return (
     <div className="space-y-6">
-      <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navDashboard')}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navDashboard')}</h1>
+        <div className="flex flex-wrap gap-2">
+          {quickActions.map((a) => (
+            <Link
+              key={a.to}
+              to={a.to}
+              className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+            >
+              {a.label}
+            </Link>
+          ))}
+        </div>
+      </div>
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
         {cards.map((c) => (
-          <div
+          <Link
             key={c.label}
-            className="rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
+            to={c.to}
+            className="sf-focus-ring block rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[var(--border-strong)]"
           >
-            <div className="text-xs font-medium text-[var(--ink-muted)]">{c.label}</div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[var(--ink-muted)]">{c.label}</span>
+              {c.alert && <Badge variant="warning">Low</Badge>}
+            </div>
             <div className="sf-tabular mt-2 text-2xl font-bold text-[var(--ink-primary)]">{c.value}</div>
-          </div>
+          </Link>
         ))}
       </div>
 
       <section className="space-y-3">
         <h2 className="text-[var(--text-section)] font-semibold text-[var(--ink-primary)]">{t('lowStockTitle')}</h2>
-        {lowStock.isLoading ? (
-          <LoadingState />
-        ) : lowStock.isError ? (
-          <ErrorState message={lowStock.error.message} onRetry={() => void lowStock.refetch()} />
-        ) : !lowStock.data || lowStock.data.items.length === 0 ? (
-          <EmptyState />
-        ) : (
-          <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-            <table className="w-full text-left text-[var(--text-table)]">
-              <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs font-medium text-[var(--ink-muted)]">
-                <tr>
-                  <th className="px-4 py-2.5">{t('warehouse')}</th>
-                  <th className="px-4 py-2.5">{t('sku')}</th>
-                  <th className="px-4 py-2.5">{t('product')}</th>
-                  <th className="px-4 py-2.5 text-right">{t('quantity')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-hairline)]">
-                {lowStock.data.items.map((item) => (
-                  <tr key={`${item.warehouseId}:${item.productId}`} className="hover:bg-[var(--bg-surface-hover)]">
-                    <td className="px-4 py-2.5 text-[var(--ink-muted)]">
-                      {item.warehouseCode} — {item.warehouseName}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-xs font-medium text-[var(--accent-primary)]">{item.sku}</td>
-                    <td className="px-4 py-2.5 font-medium text-[var(--ink-primary)]">{item.productName}</td>
-                    <td className="sf-tabular px-4 py-2.5 text-right font-mono font-semibold text-[var(--status-warning-ink)]">
-                      {item.quantity}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <DataTable
+          rows={lowStock.data?.items ?? []}
+          rowKey={(item) => `${item.warehouseId}:${item.productId}`}
+          loading={lowStock.isLoading}
+          error={lowStock.isError ? lowStock.error.message : null}
+          onRetry={() => void lowStock.refetch()}
+          columns={[
+            {
+              key: 'warehouse',
+              header: t('warehouse'),
+              render: (item) => (
+                <span className="text-[var(--ink-muted)]">
+                  {item.warehouseCode} — {item.warehouseName}
+                </span>
+              ),
+            },
+            {
+              key: 'sku',
+              header: t('sku'),
+              render: (item) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{item.sku}</span>,
+            },
+            {
+              key: 'product',
+              header: t('product'),
+              render: (item) => <span className="font-medium text-[var(--ink-primary)]">{item.productName}</span>,
+            },
+            {
+              key: 'quantity',
+              header: t('quantity'),
+              align: 'right',
+              numeric: true,
+              render: (item) => (
+                <span className="sf-tabular font-mono font-semibold text-[var(--status-warning-ink)]">{item.quantity}</span>
+              ),
+            },
+          ]}
+        />
       </section>
     </div>
   );

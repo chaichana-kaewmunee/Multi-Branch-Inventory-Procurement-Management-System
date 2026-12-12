@@ -1,6 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { EmptyState, ErrorState, LoadingState } from '../components/AsyncState';
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  DataTable,
+  Drawer,
+  Input,
+  Select,
+  statusToBadgeVariant,
+  useToastStore,
+} from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { useT } from '../lib/i18n';
 
@@ -19,15 +29,18 @@ interface ProductRow { id: string; sku: string; name: string; status: string }
 export function PurchaseOrdersPage() {
   const t = useT();
   const qc = useQueryClient();
+  const pushToast = useToastStore((s) => s.push);
+
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [confirmOp, setConfirmOp] = useState<{ po: PurchaseOrderRow; action: 'submit' | 'approve' | 'cancel' } | null>(null);
   const [supplierId, setSupplierId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [productId, setProductId] = useState('');
   const [qty, setQty] = useState('10');
   const [unitCost, setUnitCost] = useState('100');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const params = new URLSearchParams({ page: String(page), limit: '20' });
   if (status) params.set('status', status);
@@ -40,19 +53,19 @@ export function PurchaseOrdersPage() {
   const suppliers = useQuery({
     queryKey: ['suppliers'],
     queryFn: () => apiRequest<{ items: SupplierRow[] } | SupplierRow[]>('/api/v1/suppliers'),
-    enabled: showForm,
+    enabled: drawerOpen,
   });
 
   const warehouses = useQuery({
     queryKey: ['warehouses'],
     queryFn: () => apiRequest<WarehouseRow[]>('/api/v1/warehouses'),
-    enabled: showForm,
+    enabled: drawerOpen,
   });
 
   const products = useQuery({
     queryKey: ['products-all'],
     queryFn: () => apiRequest<{ items: ProductRow[] }>('/api/v1/products?limit=100'),
-    enabled: showForm,
+    enabled: drawerOpen,
   });
 
   const supplierList = (Array.isArray(suppliers.data) ? suppliers.data : (suppliers.data?.items ?? [])).filter((s) => s.isActive);
@@ -76,43 +89,42 @@ export function PurchaseOrdersPage() {
         }),
       }),
     onSuccess: () => {
-      setActionError(null);
-      setShowForm(false);
+      setFormError(null);
+      setDrawerOpen(false);
+      pushToast('Draft PO created', 'success');
       void qc.invalidateQueries({ queryKey: ['purchase-orders'] });
     },
     onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+      setFormError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
     },
   });
 
   const transition = useMutation({
     mutationFn: ({ id, action }: { id: string; action: 'submit' | 'approve' | 'cancel' }) =>
       apiRequest(`/api/v1/purchase-orders/${id}/${action}`, { method: 'POST', body: JSON.stringify({}) }),
-    onSuccess: () => {
-      setActionError(null);
+    onSuccess: (_data, vars) => {
+      setConfirmOp(null);
+      pushToast(`PO ${vars.action} succeeded`, 'success');
       void qc.invalidateQueries({ queryKey: ['purchase-orders'] });
     },
     onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+      pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
     },
   });
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (Number(qty) <= 0 || Number(unitCost) < 0) {
-      setActionError('Quantity must be > 0 and unit cost >= 0');
+      setFormError('Quantity must be > 0 and unit cost >= 0');
       return;
     }
     createPo.mutate();
   }
 
-  const items = pos.data?.items ?? [];
-  const total = pos.data?.total ?? 0;
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-[var(--ink-primary)]">{t('navPurchaseOrders')}</h1>
+        <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navPurchaseOrders')}</h1>
         <div className="flex items-center gap-2">
           <select
             value={status}
@@ -120,7 +132,7 @@ export function PurchaseOrdersPage() {
               setStatus(e.target.value);
               setPage(1);
             }}
-            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+            className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           >
             <option value="">{t('all')} — {t('status')}</option>
             <option value="draft">draft</option>
@@ -130,120 +142,125 @@ export function PurchaseOrdersPage() {
             <option value="fully_received">fully_received</option>
             <option value="cancelled">cancelled</option>
           </select>
-          <button
-            type="button"
-            onClick={() => setShowForm(true)}
-            className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)]"
+          <Button
+            size="sm"
+            onClick={() => {
+              setFormError(null);
+              setDrawerOpen(true);
+            }}
           >
             + New PO
-          </button>
+          </Button>
         </div>
       </div>
 
-      {showForm && (
-        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:grid-cols-5">
-          <select value={supplierId || supplierList[0]?.id || ''} onChange={(e) => setSupplierId(e.target.value)} className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]">
-            {supplierList.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-          <select value={warehouseId || warehouseList[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)} className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]">
-            {warehouseList.map((w) => <option key={w.id} value={w.id}>{w.code} — {w.name}</option>)}
-          </select>
-          <select value={productId || productList[0]?.id || ''} onChange={(e) => setProductId(e.target.value)} className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]">
-            {productList.map((p) => <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>)}
-          </select>
-          <input type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Qty" className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]" />
-          <input type="number" min="0" step="0.01" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder="Unit Cost" className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]" />
-          <div className="flex gap-2 sm:col-span-5">
-            <button type="submit" disabled={createPo.isPending} className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50">
+      <DataTable
+        rows={pos.data?.items ?? []}
+        rowKey={(po) => po.id}
+        loading={pos.isLoading}
+        error={pos.isError ? pos.error.message : null}
+        onRetry={() => void pos.refetch()}
+        pagination={{ page, limit: 20, total: pos.data?.total ?? 0, onPageChange: setPage }}
+        columns={[
+          {
+            key: 'documentNo',
+            header: 'Doc No',
+            render: (po) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{po.documentNo}</span>,
+          },
+          {
+            key: 'status',
+            header: t('status'),
+            render: (po) => <Badge variant={statusToBadgeVariant(po.status)}>{po.status}</Badge>,
+          },
+          {
+            key: 'createdAt',
+            header: t('createdAt'),
+            render: (po) => <span className="sf-tabular text-xs text-[var(--ink-muted)]">{new Date(po.createdAt).toLocaleDateString()}</span>,
+          },
+          {
+            key: 'actions',
+            header: t('actions'),
+            align: 'right',
+            render: (po) => (
+              <div className="inline-flex gap-1.5">
+                {po.status === 'draft' && (
+                  <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ po, action: 'submit' })}>
+                    Submit
+                  </Button>
+                )}
+                {po.status === 'submitted' && (
+                  <Button size="sm" variant="primary" onClick={() => setConfirmOp({ po, action: 'approve' })}>
+                    Approve
+                  </Button>
+                )}
+                {(po.status === 'draft' || po.status === 'submitted') && (
+                  <Button size="sm" variant="danger" onClick={() => setConfirmOp({ po, action: 'cancel' })}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
+
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title="New Purchase Order"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDrawerOpen(false)}>
+              {t('cancel')}
+            </Button>
+            <Button type="submit" form="po-form" loading={createPo.isPending}>
               Create Draft PO
-            </button>
-            <button type="button" onClick={() => setShowForm(false)} className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)]">
-              Cancel
-            </button>
+            </Button>
           </div>
+        }
+      >
+        <form id="po-form" onSubmit={handleSubmit} className="space-y-4">
+          <Select label={t('navSuppliers')} value={supplierId || supplierList[0]?.id || ''} onChange={(e) => setSupplierId(e.target.value)}>
+            {supplierList.map((s) => (
+              <option key={s.id} value={s.id}>{s.name}</option>
+            ))}
+          </Select>
+          <Select label={t('warehouse')} value={warehouseId || warehouseList[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
+            {warehouseList.map((w) => (
+              <option key={w.id} value={w.id}>{w.code} — {w.name}</option>
+            ))}
+          </Select>
+          <Select label={t('product')} value={productId || productList[0]?.id || ''} onChange={(e) => setProductId(e.target.value)}>
+            {productList.map((p) => (
+              <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+            ))}
+          </Select>
+          <div className="grid grid-cols-2 gap-3">
+            <Input type="number" min="1" label={t('quantity')} value={qty} onChange={(e) => setQty(e.target.value)} />
+            <Input type="number" min="0" step="0.01" label={t('unitCost')} value={unitCost} onChange={(e) => setUnitCost(e.target.value)} />
+          </div>
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
+            >
+              {formError}
+            </div>
+          )}
         </form>
-      )}
+      </Drawer>
 
-      {actionError && (
-        <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
-          {actionError}
-        </div>
-      )}
-
-      {pos.isLoading ? (
-        <LoadingState />
-      ) : pos.isError ? (
-        <ErrorState message={pos.error.message} onRetry={() => void pos.refetch()} />
-      ) : items.length === 0 ? (
-        <EmptyState />
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-[var(--border-hairline)]">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
-              <tr>
-                <th className="px-4 py-2.5">Doc No</th>
-                <th className="px-4 py-2.5">{t('status')}</th>
-                <th className="px-4 py-2.5">Created</th>
-                <th className="px-4 py-2.5 text-right">{t('actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-hairline)]">
-              {items.map((po) => (
-                <tr key={po.id} className="hover:bg-[var(--bg-surface-hover)]">
-                  <td className="px-4 py-2.5 font-mono text-xs text-[var(--accent-primary)] font-medium">{po.documentNo}</td>
-                  <td className="px-4 py-2.5">
-                    <span className="rounded-full bg-[var(--bg-surface-subtle)] px-2 py-0.5 text-xs text-[var(--ink-primary)]">{po.status}</span>
-                  </td>
-                  <td className="px-4 py-2.5 text-xs text-[var(--ink-muted)]">{new Date(po.createdAt).toLocaleDateString()}</td>
-                  <td className="px-4 py-2.5 text-right">
-                    <div className="inline-flex gap-1.5">
-                      {po.status === 'draft' && (
-                        <button
-                          type="button"
-                          onClick={() => transition.mutate({ id: po.id, action: 'submit' })}
-                          className="rounded border border-sky-700 px-2 py-0.5 text-xs text-sky-300 hover:bg-sky-950/60"
-                        >
-                          Submit
-                        </button>
-                      )}
-                      {po.status === 'submitted' && (
-                        <button
-                          type="button"
-                          onClick={() => transition.mutate({ id: po.id, action: 'approve' })}
-                          className="rounded border border-[var(--status-success-border)] px-2.5 py-1 text-xs font-medium text-[var(--status-success-ink)] hover:bg-[var(--status-success-bg)]"
-                        >
-                          Approve
-                        </button>
-                      )}
-                      {(po.status === 'draft' || po.status === 'submitted') && (
-                        <button
-                          type="button"
-                          onClick={() => transition.mutate({ id: po.id, action: 'cancel' })}
-                          className="rounded border border-[var(--status-danger-border)] px-2 py-0.5 text-xs text-[var(--status-danger-ink)] font-medium hover:bg-[var(--status-danger-bg)]"
-                        >
-                          Cancel
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
-        <span>{t('page')} {page} ({total})</span>
-        <div className="flex gap-2">
-          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40">
-            {t('previous')}
-          </button>
-          <button type="button" disabled={page * 20 >= total} onClick={() => setPage((p) => p + 1)} className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40">
-            {t('next')}
-          </button>
-        </div>
-      </div>
+      <ConfirmDialog
+        open={confirmOp !== null}
+        title={confirmOp ? `${confirmOp.action.toUpperCase()} Purchase Order` : ''}
+        description={confirmOp ? confirmOp.po.documentNo : ''}
+        confirmLabel={confirmOp ? confirmOp.action : t('confirm')}
+        loading={transition.isPending}
+        onCancel={() => setConfirmOp(null)}
+        onConfirm={() => {
+          if (confirmOp) transition.mutate({ id: confirmOp.po.id, action: confirmOp.action });
+        }}
+      />
     </div>
   );
 }

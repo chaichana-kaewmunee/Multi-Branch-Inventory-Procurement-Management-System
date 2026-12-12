@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { EmptyState, ErrorState, LoadingState } from '../components/AsyncState';
+import { Badge, Button, ConfirmDialog, DataTable, Drawer, Input, Select, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { useT } from '../lib/i18n';
 
@@ -21,11 +21,14 @@ interface BranchRow {
 export function WarehousesPage() {
   const t = useT();
   const qc = useQueryClient();
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
+  const pushToast = useToastStore((s) => s.push);
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [deactivateTarget, setDeactivateTarget] = useState<WarehouseRow | null>(null);
   const [branchId, setBranchId] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const warehouses = useQuery({
     queryKey: ['warehouses'],
@@ -48,154 +51,156 @@ export function WarehousesPage() {
         }),
       }),
     onSuccess: () => {
-      setActionError(null);
-      setShowForm(false);
+      setFormError(null);
+      setDrawerOpen(false);
       setCode('');
       setName('');
+      pushToast('Warehouse created', 'success');
       void qc.invalidateQueries({ queryKey: ['warehouses'] });
     },
     onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+      setFormError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
     },
   });
 
   const deactivate = useMutation({
     mutationFn: (id: string) => apiRequest(`/api/v1/warehouses/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
-      setActionError(null);
+      setDeactivateTarget(null);
+      pushToast('Warehouse deactivated', 'success');
       void qc.invalidateQueries({ queryKey: ['warehouses'] });
     },
     onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+      pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
     },
   });
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!code.trim() || !name.trim()) {
-      setActionError('Code and warehouse name are required');
+      setFormError('Code and warehouse name are required');
       return;
     }
     create.mutate();
   }
 
-  const items = warehouses.data ?? [];
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-[var(--ink-primary)]">{t('navWarehouses')}</h1>
-        <button
-          type="button"
+        <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navWarehouses')}</h1>
+        <Button
+          size="sm"
           onClick={() => {
             setBranchId(branches.data?.[0]?.id ?? '');
-            setShowForm(true);
+            setCode('');
+            setName('');
+            setFormError(null);
+            setDrawerOpen(true);
           }}
-          className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)]"
         >
           + New Warehouse
-        </button>
+        </Button>
       </div>
 
-      {showForm && (
-        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:grid-cols-3">
-          <select
+      <DataTable
+        rows={warehouses.data ?? []}
+        rowKey={(w) => w.id}
+        loading={warehouses.isLoading}
+        error={warehouses.isError ? warehouses.error.message : null}
+        onRetry={() => void warehouses.refetch()}
+        columns={[
+          {
+            key: 'code',
+            header: 'Code',
+            render: (w) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{w.code}</span>,
+          },
+          {
+            key: 'name',
+            header: t('warehouse'),
+            render: (w) => <span className="font-medium text-[var(--ink-primary)]">{w.name}</span>,
+          },
+          {
+            key: 'status',
+            header: t('status'),
+            render: (w) => <Badge variant={w.isActive ? 'success' : 'neutral'}>{w.isActive ? 'active' : 'inactive'}</Badge>,
+          },
+          {
+            key: 'actions',
+            header: t('actions'),
+            align: 'right',
+            render: (w) =>
+              w.isActive ? (
+                <Button size="sm" variant="danger" onClick={() => setDeactivateTarget(w)}>
+                  Deactivate
+                </Button>
+              ) : (
+                <span className="text-xs text-[var(--ink-subtle)]">—</span>
+              ),
+          },
+        ]}
+      />
+
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title="New Warehouse"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDrawerOpen(false)}>
+              {t('cancel')}
+            </Button>
+            <Button type="submit" form="warehouse-form" loading={create.isPending}>
+              Create
+            </Button>
+          </div>
+        }
+      >
+        <form id="warehouse-form" onSubmit={handleSubmit} className="space-y-4">
+          <Select
+            label="Branch"
             value={branchId || branches.data?.[0]?.id || ''}
             onChange={(e) => setBranchId(e.target.value)}
-            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           >
             {(branches.data ?? []).map((b) => (
               <option key={b.id} value={b.id}>
                 {b.code} — {b.name}
               </option>
             ))}
-          </select>
-          <input
+          </Select>
+          <Input
+            label="Code *"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder="Code (e.g. WH-02) *"
-            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+            placeholder="WH-02"
           />
-          <input
+          <Input
+            label={`${t('warehouse')} *`}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Warehouse name *"
-            className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+            placeholder="Warehouse name"
           />
-          <div className="flex gap-2 sm:col-span-3">
-            <button
-              type="submit"
-              disabled={create.isPending}
-              className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
             >
-              Create
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)]"
-            >
-              Cancel
-            </button>
-          </div>
+              {formError}
+            </div>
+          )}
         </form>
-      )}
+      </Drawer>
 
-      {actionError && (
-        <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
-          {actionError}
-        </div>
-      )}
-
-      {warehouses.isLoading ? (
-        <LoadingState />
-      ) : warehouses.isError ? (
-        <ErrorState message={warehouses.error.message} onRetry={() => void warehouses.refetch()} />
-      ) : items.length === 0 ? (
-        <EmptyState />
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-[var(--border-hairline)]">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
-              <tr>
-                <th className="px-4 py-2.5">Code</th>
-                <th className="px-4 py-2.5">{t('warehouse')}</th>
-                <th className="px-4 py-2.5">{t('status')}</th>
-                <th className="px-4 py-2.5 text-right">{t('actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-hairline)]">
-              {items.map((w) => (
-                <tr key={w.id} className="hover:bg-[var(--bg-surface-hover)]">
-                  <td className="px-4 py-2.5 font-mono text-xs text-[var(--accent-primary)] font-medium">{w.code}</td>
-                  <td className="px-4 py-2.5 text-[var(--ink-primary)]">{w.name}</td>
-                  <td className="px-4 py-2.5">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        w.isActive ? 'border border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-ink)] font-medium' : 'bg-[var(--bg-surface-subtle)] text-[var(--ink-muted)]'
-                      }`}
-                    >
-                      {w.isActive ? 'active' : 'inactive'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5 text-right">
-                    {w.isActive && (
-                      <button
-                        type="button"
-                        disabled={deactivate.isPending}
-                        onClick={() => deactivate.mutate(w.id)}
-                        className="rounded border border-[var(--status-danger-border)] px-2.5 py-1 text-xs font-medium text-[var(--status-danger-ink)] hover:bg-[var(--status-danger-bg)] disabled:opacity-40"
-                      >
-                        Deactivate
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <ConfirmDialog
+        open={deactivateTarget !== null}
+        title="Deactivate warehouse"
+        description={deactivateTarget ? `${deactivateTarget.code} — ${deactivateTarget.name}` : ''}
+        confirmLabel="Deactivate"
+        loading={deactivate.isPending}
+        onCancel={() => setDeactivateTarget(null)}
+        onConfirm={() => {
+          if (deactivateTarget) deactivate.mutate(deactivateTarget.id);
+        }}
+      />
     </div>
   );
 }

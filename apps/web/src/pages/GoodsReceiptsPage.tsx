@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { EmptyState, ErrorState, LoadingState } from '../components/AsyncState';
+import { Badge, Button, ConfirmDialog, DataTable, statusToBadgeVariant, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { useT } from '../lib/i18n';
 
@@ -14,8 +14,10 @@ interface GoodsReceiptRow {
 export function GoodsReceiptsPage() {
   const t = useT();
   const qc = useQueryClient();
+  const pushToast = useToastStore((s) => s.push);
+
   const [page, setPage] = useState(1);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmOp, setConfirmOp] = useState<{ grn: GoodsReceiptRow; op: 'post' | 'cancel' } | null>(null);
 
   const grns = useQuery({
     queryKey: ['goods-receipts', page],
@@ -29,91 +31,75 @@ export function GoodsReceiptsPage() {
         headers: op === 'post' ? { 'idempotency-key': `web-${id}` } : undefined,
         body: JSON.stringify({}),
       }),
-    onSuccess: () => {
-      setActionError(null);
+    onSuccess: (_data, vars) => {
+      setConfirmOp(null);
+      pushToast(`GRN ${vars.op} succeeded`, 'success');
       void qc.invalidateQueries({ queryKey: ['goods-receipts'] });
     },
     onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+      pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
     },
   });
 
-  const items = grns.data?.items ?? [];
-  const total = grns.data?.total ?? 0;
-
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold text-[var(--ink-primary)]">{t('navGoodsReceipts')}</h1>
+      <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navGoodsReceipts')}</h1>
 
-      {actionError && (
-        <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
-          {actionError}
-        </div>
-      )}
+      <DataTable
+        rows={grns.data?.items ?? []}
+        rowKey={(g) => g.id}
+        loading={grns.isLoading}
+        error={grns.isError ? grns.error.message : null}
+        onRetry={() => void grns.refetch()}
+        pagination={{ page, limit: 20, total: grns.data?.total ?? 0, onPageChange: setPage }}
+        columns={[
+          {
+            key: 'documentNo',
+            header: 'Doc No',
+            render: (g) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{g.documentNo}</span>,
+          },
+          {
+            key: 'status',
+            header: t('status'),
+            render: (g) => <Badge variant={statusToBadgeVariant(g.status)}>{g.status}</Badge>,
+          },
+          {
+            key: 'receivedAt',
+            header: 'Received At',
+            render: (g) => <span className="sf-tabular text-xs text-[var(--ink-muted)]">{new Date(g.receivedAt).toLocaleDateString()}</span>,
+          },
+          {
+            key: 'actions',
+            header: t('actions'),
+            align: 'right',
+            render: (g) =>
+              g.status === 'recorded' ? (
+                <div className="inline-flex gap-1.5">
+                  <Button size="sm" variant="primary" onClick={() => setConfirmOp({ grn: g, op: 'post' })}>
+                    Post
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => setConfirmOp({ grn: g, op: 'cancel' })}>
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <span className="text-xs text-[var(--ink-subtle)]">—</span>
+              ),
+          },
+        ]}
+      />
 
-      {grns.isLoading ? (
-        <LoadingState />
-      ) : grns.isError ? (
-        <ErrorState message={grns.error.message} onRetry={() => void grns.refetch()} />
-      ) : items.length === 0 ? (
-        <EmptyState />
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-[var(--border-hairline)]">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
-              <tr>
-                <th className="px-4 py-2.5">Doc No</th>
-                <th className="px-4 py-2.5">{t('status')}</th>
-                <th className="px-4 py-2.5">Received At</th>
-                <th className="px-4 py-2.5 text-right">{t('actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-hairline)]">
-              {items.map((g) => (
-                <tr key={g.id} className="hover:bg-[var(--bg-surface-hover)]">
-                  <td className="px-4 py-2.5 font-mono text-xs text-[var(--accent-primary)] font-medium">{g.documentNo}</td>
-                  <td className="px-4 py-2.5">
-                    <span className="rounded-full bg-[var(--bg-surface-subtle)] px-2 py-0.5 text-xs text-[var(--ink-primary)]">{g.status}</span>
-                  </td>
-                  <td className="px-4 py-2.5 text-xs text-[var(--ink-muted)]">{new Date(g.receivedAt).toLocaleDateString()}</td>
-                  <td className="px-4 py-2.5 text-right">
-                    {g.status === 'recorded' && (
-                      <div className="inline-flex gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => action.mutate({ id: g.id, op: 'post' })}
-                          className="rounded border border-[var(--status-success-border)] px-2.5 py-1 text-xs font-medium text-[var(--status-success-ink)] hover:bg-[var(--status-success-bg)]"
-                        >
-                          Post
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => action.mutate({ id: g.id, op: 'cancel' })}
-                          className="rounded border border-[var(--status-danger-border)] px-2 py-0.5 text-xs text-[var(--status-danger-ink)] font-medium hover:bg-[var(--status-danger-bg)]"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
-        <span>{t('page')} {page} ({total})</span>
-        <div className="flex gap-2">
-          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40">
-            {t('previous')}
-          </button>
-          <button type="button" disabled={page * 20 >= total} onClick={() => setPage((p) => p + 1)} className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40">
-            {t('next')}
-          </button>
-        </div>
-      </div>
+      <ConfirmDialog
+        open={confirmOp !== null}
+        title={confirmOp ? `${confirmOp.op.toUpperCase()} Goods Receipt` : ''}
+        description={confirmOp ? confirmOp.grn.documentNo : ''}
+        confirmLabel={confirmOp ? confirmOp.op : t('confirm')}
+        loading={action.isPending}
+        onCancel={() => setConfirmOp(null)}
+        onConfirm={() => {
+          if (confirmOp) action.mutate({ id: confirmOp.grn.id, op: confirmOp.op });
+        }}
+      />
     </div>
   );
 }

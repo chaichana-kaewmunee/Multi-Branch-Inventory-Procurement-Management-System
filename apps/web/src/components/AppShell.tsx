@@ -45,6 +45,7 @@ const NAV_GROUPS: NavGroup[] = [
     groupKey: 'groupGovernance',
     items: [
       { to: '/reports', key: 'navReports' },
+      { to: '/audit-logs', key: 'navAuditLogs' },
       { to: '/settings/users', key: 'navUserApprovals' },
       { to: '/settings/sessions', key: 'navSessions' },
     ],

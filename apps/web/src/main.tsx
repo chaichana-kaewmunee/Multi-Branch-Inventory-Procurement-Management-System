@@ -8,6 +8,7 @@ import { LoadingState } from './components/AsyncState';
 import { ToastViewport } from './components/ui';
 import { hydrateAuth, useAuthStore } from './lib/auth';
 import { DashboardPage } from './pages/DashboardPage';
+import { AuditLogsPage } from './pages/AuditLogsPage';
 import { GoodsReceiptsPage } from './pages/GoodsReceiptsPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProductsPage } from './pages/ProductsPage';
@@ -73,6 +74,7 @@ const router = createBrowserRouter([
       { path: 'transfers', element: <TransfersPage /> },
       { path: 'stock-counts', element: <StockCountsPage /> },
       { path: 'reports', element: <ReportsPage /> },
+      { path: 'audit-logs', element: <AuditLogsPage /> },
       { path: 'settings/users', element: <UsersApprovalPage /> },
       { path: 'settings/sessions', element: <SessionsPage /> },
     ],

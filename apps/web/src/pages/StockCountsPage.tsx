@@ -1,6 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { EmptyState, ErrorState, LoadingState } from '../components/AsyncState';
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  DataTable,
+  Drawer,
+  Input,
+  Select,
+  statusToBadgeVariant,
+  useToastStore,
+} from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
 import { useT } from '../lib/i18n';
 
@@ -16,11 +26,14 @@ interface WarehouseRow { id: string; code: string; name: string; isActive: boole
 export function StockCountsPage() {
   const t = useT();
   const qc = useQueryClient();
+  const pushToast = useToastStore((s) => s.push);
+
   const [page, setPage] = useState(1);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [confirmOp, setConfirmOp] = useState<{ count: StockCountRow; op: 'submit' | 'reconcile' | 'cancel' } | null>(null);
   const [warehouseId, setWarehouseId] = useState('');
   const [referencePeriod, setReferencePeriod] = useState('2026-12');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const counts = useQuery({
     queryKey: ['stock-counts', page],
@@ -30,7 +43,7 @@ export function StockCountsPage() {
   const warehouses = useQuery({
     queryKey: ['warehouses'],
     queryFn: () => apiRequest<WarehouseRow[]>('/api/v1/warehouses'),
-    enabled: showForm,
+    enabled: drawerOpen,
   });
 
   const warehouseList = (warehouses.data ?? []).filter((w) => w.isActive);
@@ -45,149 +58,152 @@ export function StockCountsPage() {
         }),
       }),
     onSuccess: () => {
-      setActionError(null);
-      setShowForm(false);
+      setFormError(null);
+      setDrawerOpen(false);
+      pushToast('Stock count created', 'success');
       void qc.invalidateQueries({ queryKey: ['stock-counts'] });
     },
     onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+      setFormError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
     },
   });
 
   const action = useMutation({
     mutationFn: ({ id, op }: { id: string; op: 'submit' | 'reconcile' | 'cancel' }) =>
       apiRequest(`/api/v1/stock-counts/${id}/${op}`, { method: 'POST', body: JSON.stringify({}) }),
-    onSuccess: () => {
-      setActionError(null);
+    onSuccess: (_data, vars) => {
+      setConfirmOp(null);
+      pushToast(`Stock count ${vars.op} succeeded`, 'success');
       void qc.invalidateQueries({ queryKey: ['stock-counts'] });
     },
     onError: (err) => {
-      setActionError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+      pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
     },
   });
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!referencePeriod.trim()) {
-      setActionError('Reference period is required');
+      setFormError('Reference period is required');
       return;
     }
     createCount.mutate();
   }
 
-  const items = counts.data?.items ?? [];
-  const total = counts.data?.total ?? 0;
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-[var(--ink-primary)]">{t('navStockCounts')}</h1>
-        <button
-          type="button"
-          onClick={() => setShowForm(true)}
-          className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)]"
+        <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navStockCounts')}</h1>
+        <Button
+          size="sm"
+          onClick={() => {
+            setFormError(null);
+            setDrawerOpen(true);
+          }}
         >
           + New Stock Count
-        </button>
+        </Button>
       </div>
 
-      {showForm && (
-        <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:grid-cols-2">
-          <select value={warehouseId || warehouseList[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)} className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]">
-            {warehouseList.map((w) => <option key={w.id} value={w.id}>{w.code} — {w.name}</option>)}
-          </select>
-          <input value={referencePeriod} onChange={(e) => setReferencePeriod(e.target.value)} placeholder="Period (e.g. 2026-12)" className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]" />
-          <div className="flex gap-2 sm:col-span-2">
-            <button type="submit" disabled={createCount.isPending} className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50">
+      <DataTable
+        rows={counts.data?.items ?? []}
+        rowKey={(c) => c.id}
+        loading={counts.isLoading}
+        error={counts.isError ? counts.error.message : null}
+        onRetry={() => void counts.refetch()}
+        pagination={{ page, limit: 20, total: counts.data?.total ?? 0, onPageChange: setPage }}
+        columns={[
+          {
+            key: 'referencePeriod',
+            header: 'Period',
+            render: (c) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{c.referencePeriod}</span>,
+          },
+          {
+            key: 'status',
+            header: t('status'),
+            render: (c) => <Badge variant={statusToBadgeVariant(c.status)}>{c.status}</Badge>,
+          },
+          {
+            key: 'createdAt',
+            header: t('createdAt'),
+            render: (c) => <span className="sf-tabular text-xs text-[var(--ink-muted)]">{new Date(c.createdAt).toLocaleDateString()}</span>,
+          },
+          {
+            key: 'actions',
+            header: t('actions'),
+            align: 'right',
+            render: (c) => (
+              <div className="inline-flex gap-1.5">
+                {(c.status === 'draft' || c.status === 'counting') && (
+                  <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ count: c, op: 'submit' })}>
+                    Submit
+                  </Button>
+                )}
+                {c.status === 'submitted' && (
+                  <Button size="sm" variant="primary" onClick={() => setConfirmOp({ count: c, op: 'reconcile' })}>
+                    Reconcile
+                  </Button>
+                )}
+                {['draft', 'counting', 'submitted'].includes(c.status) && (
+                  <Button size="sm" variant="danger" onClick={() => setConfirmOp({ count: c, op: 'cancel' })}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
+
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title="New Stock Count"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDrawerOpen(false)}>
+              {t('cancel')}
+            </Button>
+            <Button type="submit" form="count-form" loading={createCount.isPending}>
               Create Stock Count
-            </button>
-            <button type="button" onClick={() => setShowForm(false)} className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)]">
-              Cancel
-            </button>
+            </Button>
           </div>
+        }
+      >
+        <form id="count-form" onSubmit={handleSubmit} className="space-y-4">
+          <Select label={t('warehouse')} value={warehouseId || warehouseList[0]?.id || ''} onChange={(e) => setWarehouseId(e.target.value)}>
+            {warehouseList.map((w) => (
+              <option key={w.id} value={w.id}>{w.code} — {w.name}</option>
+            ))}
+          </Select>
+          <Input
+            label="Reference Period *"
+            value={referencePeriod}
+            onChange={(e) => setReferencePeriod(e.target.value)}
+            placeholder="2026-12"
+          />
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
+            >
+              {formError}
+            </div>
+          )}
         </form>
-      )}
+      </Drawer>
 
-      {actionError && (
-        <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
-          {actionError}
-        </div>
-      )}
-
-      {counts.isLoading ? (
-        <LoadingState />
-      ) : counts.isError ? (
-        <ErrorState message={counts.error.message} onRetry={() => void counts.refetch()} />
-      ) : items.length === 0 ? (
-        <EmptyState />
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-[var(--border-hairline)]">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] text-xs text-[var(--ink-muted)]">
-              <tr>
-                <th className="px-4 py-2.5">Period</th>
-                <th className="px-4 py-2.5">{t('status')}</th>
-                <th className="px-4 py-2.5">Created</th>
-                <th className="px-4 py-2.5 text-right">{t('actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-hairline)]">
-              {items.map((c) => (
-                <tr key={c.id} className="hover:bg-[var(--bg-surface-hover)]">
-                  <td className="px-4 py-2.5 font-mono text-xs text-[var(--accent-primary)] font-medium">{c.referencePeriod}</td>
-                  <td className="px-4 py-2.5">
-                    <span className="rounded-full bg-[var(--bg-surface-subtle)] px-2 py-0.5 text-xs text-[var(--ink-primary)]">{c.status}</span>
-                  </td>
-                  <td className="px-4 py-2.5 text-xs text-[var(--ink-muted)]">{new Date(c.createdAt).toLocaleDateString()}</td>
-                  <td className="px-4 py-2.5 text-right">
-                    <div className="inline-flex gap-1.5">
-                      {(c.status === 'draft' || c.status === 'counting') && (
-                        <button
-                          type="button"
-                          onClick={() => action.mutate({ id: c.id, op: 'submit' })}
-                          className="rounded border border-sky-700 px-2 py-0.5 text-xs text-sky-300 hover:bg-sky-950/60"
-                        >
-                          Submit
-                        </button>
-                      )}
-                      {c.status === 'submitted' && (
-                        <button
-                          type="button"
-                          onClick={() => action.mutate({ id: c.id, op: 'reconcile' })}
-                          className="rounded border border-[var(--status-success-border)] px-2.5 py-1 text-xs font-medium text-[var(--status-success-ink)] hover:bg-[var(--status-success-bg)]"
-                        >
-                          Reconcile
-                        </button>
-                      )}
-                      {['draft', 'counting', 'submitted'].includes(c.status) && (
-                        <button
-                          type="button"
-                          onClick={() => action.mutate({ id: c.id, op: 'cancel' })}
-                          className="rounded border border-[var(--status-danger-border)] px-2 py-0.5 text-xs text-[var(--status-danger-ink)] font-medium hover:bg-[var(--status-danger-bg)]"
-                        >
-                          Cancel
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
-        <span>{t('page')} {page} ({total})</span>
-        <div className="flex gap-2">
-          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40">
-            {t('previous')}
-          </button>
-          <button type="button" disabled={page * 20 >= total} onClick={() => setPage((p) => p + 1)} className="rounded border border-[var(--border-strong)] px-2.5 py-1 disabled:opacity-40">
-            {t('next')}
-          </button>
-        </div>
-      </div>
+      <ConfirmDialog
+        open={confirmOp !== null}
+        title={confirmOp ? `${confirmOp.op.toUpperCase()} Stock Count` : ''}
+        description={confirmOp ? confirmOp.count.referencePeriod : ''}
+        confirmLabel={confirmOp ? confirmOp.op : t('confirm')}
+        loading={action.isPending}
+        onCancel={() => setConfirmOp(null)}
+        onConfirm={() => {
+          if (confirmOp) action.mutate({ id: confirmOp.count.id, op: confirmOp.op });
+        }}
+      />
     </div>
   );
 }
