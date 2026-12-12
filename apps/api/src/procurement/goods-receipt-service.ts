@@ -41,6 +41,9 @@ export async function createGoodsReceipt(
       where: and(eq(schema.warehouses.id, input.warehouseId), eq(schema.warehouses.organizationId, orgId)),
     });
     if (!wh) return fail(404, 'NOT_FOUND', 'Warehouse not found');
+    if (po.warehouseId !== input.warehouseId) {
+      return fail(400, 'VALIDATION_ERROR', 'GRN warehouse must match the purchase order warehouse');
+    }
 
     if (!['approved', 'partially_received'].includes(po.status)) {
       return fail(409, 'INVALID_STATE_TRANSITION', 'PO must be approved or partially received to receive goods');
@@ -300,7 +303,7 @@ export async function cancelGoodsReceipt(
       .where(and(eq(schema.goodsReceipts.id, grnId), eq(schema.goodsReceipts.organizationId, orgId)))
       .for('update');
     if (!grn) return fail(404, 'NOT_FOUND', 'GRN not found');
-    if (grn.status === 'posted') return fail(409, 'INVALID_STATE_TRANSITION', 'Posted GRNs cannot be cancelled');
+    if (grn.status !== 'recorded') return fail(409, 'INVALID_STATE_TRANSITION', 'Only recorded GRNs can be cancelled');
     
     const [cancelledGrn] = await tx.update(schema.goodsReceipts)
       .set({ status: 'cancelled' })

@@ -49,7 +49,7 @@ export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
     } catch (e: unknown) {
       console.error('Adjustment create error detail:', e);
       set.status = 400;
-      return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'An unknown error occurred' } };
+      return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid adjustment request' } };
     }
   }, {
     body: t.Object({
@@ -90,6 +90,6 @@ export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
         return { success: false, error: { code: 'NOT_FOUND', message: e.message } };
       }
       set.status = 400;
-      return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'An unknown error occurred' } };
+      return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid adjustment request' } };
     }
   });

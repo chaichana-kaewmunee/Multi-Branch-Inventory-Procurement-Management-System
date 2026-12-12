@@ -67,7 +67,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
         return { success: false, error: { code: e.code, message: e.message } };
       }
       set.status = 400;
-      return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Unknown error' } };
+      return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };
     }
   }, {
     body: t.Object({
@@ -105,14 +105,22 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
         return { success: false, error: { code: e.code, message: e.message } };
       }
       set.status = 400;
-      return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Unknown error' } };
+      return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };
     }
   })
   .post('/:id/receive', async ({ params, session, set }) => {
     if (!session) return;
-    const branchId = session.activeOrganizationId
-      ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
-      : undefined;
+    let branchId: string | undefined;
+    if (session.activeOrganizationId) {
+      const { getDb, schema } = await import('@stockflow/database');
+      const [tr] = await getDb()
+        .select({ destinationWarehouseId: schema.stockTransfers.destinationWarehouseId })
+        .from(schema.stockTransfers)
+        .where(and(eq(schema.stockTransfers.id, params.id), eq(schema.stockTransfers.organizationId, session.activeOrganizationId)));
+      if (tr) {
+        branchId = await resolveWarehouseBranch(session.activeOrganizationId, tr.destinationWarehouseId);
+      }
+    }
     const authResult = await authorize({
       userId: session.userId,
       organizationHeader: session.activeOrganizationId,
@@ -133,7 +141,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
         return { success: false, error: { code: e.code, message: e.message } };
       }
       set.status = 400;
-      return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Unknown error' } };
+      return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };
     }
   })
   .post('/:id/cancel', async ({ params, session, set }) => {
@@ -161,7 +169,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
         return { success: false, error: { code: e.code, message: e.message } };
       }
       set.status = 400;
-      return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Unknown error' } };
+      return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };
     }
   })
   .get('/', async ({ session, set }) => {

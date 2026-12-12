@@ -228,6 +228,21 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
         }
       }
 
+      // Prevent branch-scoped admins from self-escalating or granting branches outside their own scope
+      if (callerMembership && !callerIsOwner) {
+        const callerBranches = await db
+          .select({ branchId: schema.userBranchAccess.branchId })
+          .from(schema.userBranchAccess)
+          .where(eq(schema.userBranchAccess.membershipId, callerMembership.id));
+        if (callerBranches.length > 0) {
+          const allowedSet = new Set(callerBranches.map((b) => b.branchId));
+          if (uniqueBranchIds.length === 0 || uniqueBranchIds.some((id) => !allowedSet.has(id))) {
+            set.status = 403;
+            return errorBody('FORBIDDEN', 'Cannot grant branch access outside your own branch scope');
+          }
+        }
+      }
+
       await db.transaction(async (tx) => {
         await tx.delete(schema.membershipRoles).where(eq(schema.membershipRoles.membershipId, membership.id));
         await tx.insert(schema.membershipRoles).values({ membershipId: membership.id, roleId: role.id });

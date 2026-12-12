@@ -78,6 +78,13 @@
       "when": 1797500000000,
       "tag": "0011_user_approval_status",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0012_audit_immutability_hardening",
+      "breakpoints": true
     }
   ]
 }

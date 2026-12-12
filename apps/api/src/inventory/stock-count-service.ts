@@ -48,7 +48,7 @@ export async function createStockCount(
       .returning();
     if (!stockCount) return fail(500, 'INTERNAL_ERROR', 'Failed to create stock count');
 
-    let targetProductIds = input.productIds;
+    let targetProductIds = input.productIds ? Array.from(new Set(input.productIds)) : undefined;
     if (!targetProductIds || targetProductIds.length === 0) {
       const balances = await tx
         .select({ productId: schema.stockBalances.productId })

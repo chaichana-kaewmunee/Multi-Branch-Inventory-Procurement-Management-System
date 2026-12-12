@@ -184,6 +184,7 @@ export async function resolveSession(token: string): Promise<SessionContext | nu
     .where(
       and(
         eq(schema.sessions.tokenHash, hashToken(token, sessionSecret())),
+        eq(schema.users.status, 'active'),
         isNull(schema.sessions.revokedAt),
         gt(schema.sessions.expiresAt, now),
         gt(schema.sessions.lastSeenAt, idleCutoff),
@@ -332,7 +333,7 @@ export async function approveUser(input: {
     const [updated] = await tx
       .update(schema.users)
       .set({ status: 'active', approvedBy: input.adminUserId, approvedAt: now })
-      .where(eq(schema.users.id, input.targetUserId))
+      .where(and(eq(schema.users.id, input.targetUserId), eq(schema.users.status, 'pending')))
       .returning({
         id: schema.users.id,
         email: schema.users.email,
@@ -340,6 +341,9 @@ export async function approveUser(input: {
         status: schema.users.status,
         approvedAt: schema.users.approvedAt,
       });
+    if (!updated) {
+      throw new AuthError(409, 'CONFLICT', 'Only pending users can be approved');
+    }
 
     // Ensure the approved user has a membership in the approving admin's organization with default 'staff' role
     const [existingMembership] = await tx
@@ -428,13 +432,16 @@ export async function rejectUser(input: {
     const [updated] = await tx
       .update(schema.users)
       .set({ status: 'rejected' })
-      .where(eq(schema.users.id, input.targetUserId))
+      .where(and(eq(schema.users.id, input.targetUserId), eq(schema.users.status, 'pending')))
       .returning({
         id: schema.users.id,
         email: schema.users.email,
         displayName: schema.users.displayName,
         status: schema.users.status,
       });
+    if (!updated) {
+      throw new AuthError(409, 'CONFLICT', 'Only pending users can be rejected');
+    }
 
     await new AuditService().log(
       {

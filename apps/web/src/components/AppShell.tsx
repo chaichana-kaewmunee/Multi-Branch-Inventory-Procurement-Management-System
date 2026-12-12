@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../lib/api';
 import { useAuthStore } from '../lib/auth';
 import { useI18nStore, useT, type TranslationKey } from '../lib/i18n';
@@ -93,6 +94,7 @@ export function AppShell() {
   const user = useAuthStore((s) => s.user);
   const clearAuth = useAuthStore((s) => s.clear);
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   async function handleLogout() {
@@ -102,6 +104,7 @@ export function AppShell() {
       // clear local state even if session already expired
     }
     clearAuth();
+    qc.clear();
     navigate('/login', { replace: true });
   }
 

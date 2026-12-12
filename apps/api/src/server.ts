@@ -16,6 +16,18 @@ import { userApprovalRoutes } from './routes/users.js';
 import { AuthError } from './auth/service.js';
 
 const app = new Elysia()
+  .onError({ as: 'global' }, ({ code, error, set }) => {
+    if (error instanceof AuthError) {
+      set.status = error.status;
+      return { success: false, error: { code: error.code, message: error.message } };
+    }
+    console.error('[api] unhandled error:', code, error);
+    set.status = 500;
+    return {
+      success: false,
+      error: { code: 'INTERNAL', message: 'Internal server error' },
+    };
+  })
   .use(healthRoutes)
   .use(authRoutes)
   .use(catalogRoutes)
@@ -28,19 +40,7 @@ const app = new Elysia()
   .use(reportRoutes)
   .use(auditRoutes)
   .use(userApprovalRoutes)
-  .get('/api/v1', () => ({ success: true, data: { service: 'stockflow-api', version: 'v1' } }))
-  .onError(({ code, error, set }) => {
-    if (error instanceof AuthError) {
-      set.status = error.status;
-      return { success: false, error: { code: error.code, message: error.message } };
-    }
-    console.error('[api] unhandled error:', code, error);
-    set.status = 500;
-    return {
-      success: false,
-      error: { code: 'INTERNAL', message: 'Internal server error' },
-    };
-  });
+  .get('/api/v1', () => ({ success: true, data: { service: 'stockflow-api', version: 'v1' } }));
 
 // Ensure the shared database client exists at boot; failures surface immediately.
 getDb();

@@ -109,7 +109,6 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
     const auth = await requireSession(request, request.method);
     if ('status' in auth) {
       set.status = auth.status;
-      set.headers['set-cookie'] = clearSessionCookie();
       return { success: false, error: { code: auth.code, message: auth.message } };
     }
     await revokeSession(auth.ctx.sessionId, auth.ctx.userId, 'auth.logout');
