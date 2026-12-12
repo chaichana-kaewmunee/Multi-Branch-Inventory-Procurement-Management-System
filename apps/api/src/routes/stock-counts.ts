@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia';
 import { requireSession } from './auth.js';
-import { authorize, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
+import { authorize, resolveAllowedWarehouseIds, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
 import {
   cancelStockCount,
   createStockCount,
@@ -29,7 +29,7 @@ async function gate(request: Request, permission: string, branchId?: string) {
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
   }
-  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId };
+  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId, branchIds: result.access.branchIds };
 }
 
 export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
@@ -50,6 +50,11 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);
+      }
+      const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds);
+      if (allowedWh !== null) {
+        const filtered = r.value.items.filter((i) => allowedWh.has(i.warehouseId));
+        return { success: true, data: { ...r.value, items: filtered, total: filtered.length } };
       }
       return { success: true, data: r.value };
     },

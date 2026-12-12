@@ -7,7 +7,7 @@
  * - Branch scope: a branch-checked request is allowed only for branches listed in
  *   user_branch_access for that membership. No rows means no branch access.
  */
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 
 export type Denied = { status: number; code: string; message: string };
@@ -160,4 +160,22 @@ export async function resolveEntityBranch(
 
   if (!warehouseId) return undefined;
   return resolveWarehouseBranch(organizationId, warehouseId);
+}
+
+
+/**
+ * Returns the set of warehouse IDs accessible to a branch-scoped user,
+ * or `null` when the user has org-wide access (no branch restrictions).
+ */
+export async function resolveAllowedWarehouseIds(
+  organizationId: string,
+  branchIds: ReadonlySet<string>,
+): Promise<Set<string> | null> {
+  if (branchIds.size === 0) return null;
+  const db = getDb();
+  const rows = await db
+    .select({ id: schema.warehouses.id })
+    .from(schema.warehouses)
+    .where(and(eq(schema.warehouses.organizationId, organizationId), inArray(schema.warehouses.branchId, Array.from(branchIds))));
+  return new Set(rows.map((r) => r.id));
 }

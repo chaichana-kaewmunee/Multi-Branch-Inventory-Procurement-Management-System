@@ -159,7 +159,7 @@ export async function updateSupplier(
         {
           organizationId: orgId,
           userId,
-          action: patch.isActive === false ? 'SUPPLIER_DEACTIVATED' : 'SUPPLIER_UPDATED',
+          action: current.isActive && patch.isActive === false ? 'SUPPLIER_DEACTIVATED' : 'SUPPLIER_UPDATED',
           entityType: 'supplier',
           entityId: id,
           metadata: { fields: Object.keys(sets) },

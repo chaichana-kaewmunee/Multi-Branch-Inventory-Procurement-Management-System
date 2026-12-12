@@ -5,7 +5,7 @@
  * PATCH (draft update) and Idempotency-Key support are out of scope for this round.
  */
 import { Elysia, t } from 'elysia';
-import { authorize, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
+import { authorize, resolveAllowedWarehouseIds, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
 import { requireSession } from './auth.js';
 import {
   createPurchaseOrder,
@@ -35,7 +35,7 @@ async function gate(request: Request, permission: string, branchId?: string) {
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
   }
-  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId };
+  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId, branchIds: result.access.branchIds };
 }
 
 const uuid = t.String({ format: 'uuid' });
@@ -99,6 +99,11 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);
+      }
+      const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds);
+      if (allowedWh !== null) {
+        const filtered = r.value.items.filter((i) => allowedWh.has(i.warehouseId));
+        return { success: true, data: { ...r.value, items: filtered, total: filtered.length } };
       }
       return { success: true, data: r.value };
     },

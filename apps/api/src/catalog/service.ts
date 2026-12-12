@@ -198,6 +198,7 @@ export async function deactivateProduct(
       .limit(1)
       .for('update');
     if (!current) return fail(404, 'NOT_FOUND', 'Product not found');
+    if (current.status === 'inactive') return ok(current);
 
     const [held] = await tx
       .select({ total: sql<string>`coalesce(sum(${schema.stockBalances.quantity}), 0)::text` })
@@ -306,6 +307,7 @@ export async function deactivateWarehouse(
       .limit(1)
       .for('update');
     if (!current) return fail(404, 'NOT_FOUND', 'Warehouse not found');
+    if (!current.isActive) return ok(current);
 
     const [held] = await tx
       .select({ total: sql<string>`coalesce(sum(${schema.stockBalances.quantity}), 0)::text` })
