@@ -16,7 +16,7 @@
     "@stockflow/database": "workspace:*",
     "@stockflow/shared": "workspace:*",
     "dotenv": "^16.6.1",
-    "drizzle-orm": "^0.44.0",
+    "drizzle-orm": "^0.45.2",
     "elysia": "^1.4.0"
   },
   "devDependencies": {
@@ -25,6 +25,6 @@
     "eslint": "9",
     "globals": "16",
     "typescript-eslint": "8",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.11"
   }
 }
