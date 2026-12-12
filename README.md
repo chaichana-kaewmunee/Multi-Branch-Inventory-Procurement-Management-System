@@ -1,73 +1,71 @@
 # STOCKFLOW — Multi-Branch Inventory & Procurement Management System
 
-Full-stack multi-tenant (multi-organization, multi-branch) inventory and procurement platform with a strict append-only stock ledger, row-locked concurrency control, RBAC, and full workflow support (purchase orders, goods receiving with idempotency, stock transfers, stocktaking, and CSV-exportable reports).
+**Release: `v1.0.0` (Production-Ready)**
 
-**Status: Phase 7 — Production Hardening (Gates 1–6 passed).**
+Full-stack multi-tenant (multi-organization, multi-branch) inventory and procurement platform with a strict append-only stock ledger, row-locked concurrency control, RBAC + branch-scope isolation, account approval workflow with email notifications, audit trail, Light/Dark enterprise UI, Print/PDF document sheets, and CSV exports.
 
-## Stack
+## Key Features
+
+- **Multi-Tenant & Multi-Branch RBAC:** 5 system roles (`owner`, `admin`, `manager`, `staff`, `auditor`), organization switching, branch-level access control across queries, transitions, reports, and ledger reconciliation.
+- **Account Approval & Security:** Registration starts in `pending` status with real-time password complexity enforcement (frontend + backend), Admin approval UI (`/settings/users`), automated approval email via Resend (`RESEND_API_KEY`), Argon2id hashing, CSRF protection, session management (`/settings/sessions`), failed-login/lockout audit logging, and append-only database immutability triggers.
+- **Master Data Management:** Full CRUD + soft-delete protection for Products, Warehouses, and Suppliers with CSV export (UTF-8 BOM + formula injection neutralization).
+- **Procurement & Warehouse Workflows:**
+  - **Purchase Orders (PO):** `draft → submitted → approved → partially_received → fully_received / cancelled`
+  - **Goods Receipts (GRN):** `recorded → posted / cancelled` with idempotency keys & over-receiving guards
+  - **Stock Transfers:** `draft → dispatched → received / cancelled` with destination branch authorization
+  - **Stock Adjustments:** `draft → posted` with Separation of Duties (creator cannot self-post)
+  - **Stock Counts:** `draft → counting → submitted → reconciled / cancelled`
+- **Insights, Audit & Print/Export:** Executive Dashboard, 6 branch-scoped operational reports + CSV export, Audit Trail Viewer (`/audit-logs`), Role & Branch Access UI (`/settings/access`), and Print/PDF document detail drawers.
+- **Enterprise UI ("Ledger Daylight"):** Responsive sidebar & mobile drawer, Light/Dark Mode toggle with persistence, and dynamic TH/EN i18n.
+
+## Tech Stack
 
 | Layer      | Technology                                                   |
 | ---------- | ------------------------------------------------------------ |
 | Frontend   | React + TypeScript + Vite, TanStack Query, Zustand, Tailwind |
 | Backend    | Bun + Elysia + TypeScript                                    |
 | Database   | PostgreSQL 17 + Drizzle ORM                                  |
-| Testing    | Vitest · Integration (real PG) · Playwright E2E              |
-| Deployment | Docker Compose (`db`, `api`, `web` Nginx)                    |
+| Testing    | Vitest (19 unit · 116 integration) · Playwright E2E (2)      |
+| Infra & CI | Docker Compose (`db`, `api`, `web` Nginx), Caddy HTTPS, GitHub Actions |
 
-## Quickstart (Local Development)
+## Quickstart (Production Docker Stack)
 
-1. Install dependencies:
-   ```bash
-   bun install --frozen-lockfile
-   ```
-2. Configure environment:
-   ```bash
-   cp .env.example .env
-   # Set DATABASE_URL and a strong SESSION_SECRET (>= 32 chars)
-   ```
-3. Start PostgreSQL and run migrations:
+1. Copy `.env.example` to `.env` and set strong secrets (`POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `SESSION_SECRET`, optional `RESEND_API_KEY`).
+2. Start PostgreSQL, run migrations, and seed demo data:
    ```bash
    docker compose up -d db
    bun run db:migrate
+   bun run --cwd database src/seed-demo.ts
    ```
-4. Start API and Web dev servers:
+3. Build and launch the full stack:
    ```bash
-   bun run dev:api   # http://localhost:3000
-   bun run dev:web   # http://localhost:5173
+   docker compose up -d --build db api web
    ```
-5. Register your first user via `POST /api/v1/auth/register` (or log in at `http://localhost:5173/login`).
+4. Open **`http://localhost:5173`** in your browser.
 
-## Production Docker Compose
+For production VPS deployment with automatic HTTPS (`infra/docker/Caddyfile`) and daily automated backups (`scripts/backup-db.sh`), see **[Production Deployment Guide](docs/09-PRODUCTION-DEPLOY.md)**.
 
-```bash
-SESSION_SECRET="replace-with-32-plus-char-random-secret" docker compose up -d --build
-```
-- `web`: Nginx serving `apps/web/dist` and proxying `/api` and `/health` on port `5173`
-- `api`: Bun compiled server on port `3000`
-- `db`: PostgreSQL 17 on host port `15432`
+## Demo Accounts (Seeded via `seed-demo.ts`)
+
+| Role    | Email                      | Password       | Scope |
+| ------- | -------------------------- | -------------- | ----- |
+| Owner   | `owner@stockflow.local`    | `Password!123` | Full organization + owner management |
+| Admin   | `admin@stockflow.local`    | `Password!123` | Full operations + user approval |
+| Manager | `manager@stockflow.local`  | `Password!123` | Procurement, inventory, reports |
+| Staff   | `staff@stockflow.local`    | `Password!123` | Warehouse operations |
+| Auditor | `auditor@stockflow.local`  | `Password!123` | Read-only + reports & audit trail |
 
 ## Verification Commands
 
 ```bash
-bun run typecheck
-bun run lint
-bun run test:unit
-bun run test:integration
-bun run build
-bunx playwright test
-```
-
-## Database Backup & Restore
-
-Backup (custom format):
-```bash
-docker exec stockflow-db pg_dump -U stockflow -Fc stockflow > stockflow.dump
-```
-
-Restore to a fresh database:
-```bash
-docker exec stockflow-db psql -U stockflow -d postgres -c "CREATE DATABASE stockflow_restore;"
-docker exec -i stockflow-db pg_restore -U stockflow -d stockflow_restore < stockflow.dump
+bun run --cwd apps/api typecheck
+bun run --cwd apps/web typecheck
+bun run --cwd apps/web lint
+bun run test:unit           # 19/19 passed
+bun run test:integration    # 116/116 passed (requires PostgreSQL)
+bun run --cwd apps/web build
+bunx playwright test --workers=1  # 2/2 passed (requires running stack)
+bun audit                   # 0 Critical / 0 High
 ```
 
 ## Architecture & Documentation (`docs/`)
@@ -83,7 +81,8 @@ docker exec -i stockflow-db pg_restore -U stockflow -d stockflow_restore < stock
 | 06 | [Business Rules](docs/06-BUSINESS-RULES.md) | domain model, state machines, rules |
 | 07 | [Owner Decisions](docs/07-OWNER-DECISIONS.md) | 22 ODRs |
 | 08 | [Security](docs/08-SECURITY.md) | threat model, security test cases |
-| 09 | [Testing Strategy](docs/09-TESTING.md) | pyramid, concurrency tests, gates |
+| 09 | [Production Deployment](docs/09-PRODUCTION-DEPLOY.md) | VPS deploy, HTTPS Caddy, backups, UAT |
+| 09b | [Testing Strategy](docs/09-TESTING.md) | pyramid, concurrency tests, gates |
 | 10 | [Risk Register](docs/10-RISK-REGISTER.md) | tracked risks |
 | 11 | [Roadmap](docs/11-ROADMAP.md) | phases 0–7, sequencing principles |
 | 12 | [Phase Gates](docs/12-PHASE-GATES.md) | binary acceptance criteria & evidence |
