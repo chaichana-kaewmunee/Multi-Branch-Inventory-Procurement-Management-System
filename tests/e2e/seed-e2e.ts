@@ -8,10 +8,16 @@ const password = 'E2ePassword!123';
 
 await seedRbac(db);
 
+const orgSlug = `e2e-org-${run}`;
+const [org] = await db
+  .insert(schema.organizations)
+  .values({ name: `E2E Org ${run}`, slug: orgSlug })
+  .returning({ id: schema.organizations.id });
+
 const regRes = await fetch('http://localhost:3000/api/v1/auth/register', {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ email, password, displayName: 'E2E Owner' }),
+  body: JSON.stringify({ email, password, displayName: 'E2E Owner', organizationSlug: orgSlug }),
 });
 if (!regRes.ok) {
   throw new Error(`Register failed: ${regRes.status} ${await regRes.text()}`);
@@ -20,12 +26,7 @@ if (!regRes.ok) {
 const [user] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email));
 if (!user) throw new Error('Registered user not found');
 
-await db.update(schema.users).set({ status: 'active' }).where(eq(schema.users.id, user.id));
-
-const [org] = await db
-  .insert(schema.organizations)
-  .values({ name: `E2E Org ${run}`, slug: `e2e-org-${run}` })
-  .returning({ id: schema.organizations.id });
+await db.update(schema.users).set({ status: 'active', pendingOrganizationId: null }).where(eq(schema.users.id, user.id));
 
 const [br] = await db
   .insert(schema.branches)
@@ -74,5 +75,5 @@ await db.insert(schema.stockMovements).values({
   createdBy: user.id,
 });
 
-console.log(JSON.stringify({ email, password }));
+console.log(JSON.stringify({ email, password, orgSlug }));
 await closeDb();

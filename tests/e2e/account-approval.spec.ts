@@ -1,12 +1,12 @@
 import { execSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 
-let adminCreds: { email: string; password: string };
+let adminCreds: { email: string; password: string; orgSlug: string };
 
 test.beforeAll(() => {
   const out = execSync('bun --env-file=.env run tests/e2e/seed-e2e.ts', { encoding: 'utf8' }).trim();
   const lastLine = out.split(/\r?\n/).pop()!;
-  adminCreds = JSON.parse(lastLine) as { email: string; password: string };
+  adminCreds = JSON.parse(lastLine) as { email: string; password: string; orgSlug: string };
 });
 
 test('account approval flow: register -> pending blocked -> admin approves -> user logs in', async ({ page }) => {
@@ -17,6 +17,7 @@ test('account approval flow: register -> pending blocked -> admin approves -> us
 
   // 1. Register a new account via UI
   await page.goto('/register');
+  await page.fill('#register-org', adminCreds.orgSlug);
   await page.fill('#register-name', newName);
   await page.fill('#register-email', newEmail);
   await page.fill('#register-password', newPassword);

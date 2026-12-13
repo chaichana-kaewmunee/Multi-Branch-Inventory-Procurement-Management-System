@@ -30,8 +30,9 @@ async function makeOrg(tag: string): Promise<string> {
 
 async function registerActive(email: string, displayName: string) {
   const res = await registerUser({ email, password: PASSWORD, displayName });
+  if (!res.userId) throw new Error('registerUser returned null userId');
   await db.update(schema.users).set({ status: 'active' }).where(eq(schema.users.id, res.userId));
-  return res;
+  return { userId: res.userId };
 }
 
 /** Logs in and returns the new session id; optionally sets its active organization. */
@@ -123,7 +124,8 @@ describe('auth audit: session revoke (BR-026)', () => {
   it('writes auth.session.revoke with the org of the revoked session', async () => {
     const orgId = await makeOrg('revoke-org');
     const email = emailFor('revoke-org');
-    const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'RevokeOrg' });
+    const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'RevokeOrg', organizationId: orgId });
+    if (!userId) throw new Error('registerUser returned null');
     const issued = await loginWithOrg(email, orgId);
 
     await expect(revokeSession(issued.sessionId, userId)).resolves.toBe(true);
@@ -137,7 +139,8 @@ describe('auth audit: session revoke (BR-026)', () => {
 
   it('writes auth.session.revoke with organization_id NULL when no org is set', async () => {
     const email = emailFor('revoke-noorg');
-    const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'RevokeNoOrg' });
+    const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'RevokeNoOrg', organizationId: await makeOrg('revoke-noorg') });
+    if (!userId) throw new Error('registerUser returned null');
     const issued = await loginWithOrg(email, null);
 
     await expect(revokeSession(issued.sessionId, userId)).resolves.toBe(true);
@@ -151,7 +154,8 @@ describe('auth audit: session revoke (BR-026)', () => {
 
   it('writes no audit row when the session is already revoked or belongs to another user', async () => {
     const email = emailFor('revoke-noop');
-    const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'RevokeNoop' });
+    const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'RevokeNoop', organizationId: await makeOrg('revoke-noop') });
+    if (!userId) throw new Error('registerUser returned null');
     const issued = await loginWithOrg(email, null);
 
     await expect(revokeSession(issued.sessionId, userId)).resolves.toBe(true);
@@ -172,7 +176,8 @@ describe('auth audit: tenant isolation (BR-026)', () => {
     const orgA = await makeOrg('iso-a');
     const orgB = await makeOrg('iso-b');
     const email = emailFor('iso');
-    const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'Iso' });
+    const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'Iso', organizationId: orgA });
+    if (!userId) throw new Error('registerUser returned null');
 
     // One NULL-org login and one org-A revoke, both for the same user.
     const noOrg = await loginWithOrg(email, null);
