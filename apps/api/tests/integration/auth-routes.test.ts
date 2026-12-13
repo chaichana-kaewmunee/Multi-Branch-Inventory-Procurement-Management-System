@@ -59,12 +59,17 @@ describe('auth routes', () => {
   let csrf = '';
 
   it('registers and logs in, issuing an HttpOnly session cookie and a CSRF token', async () => {
+    const [org] = await getDb()
+      .insert(schema.organizations)
+      .values({ name: `RouteOrg ${run}`, slug: `routeorg-${run}` })
+      .returning({ id: schema.organizations.id });
     const reg = await post('/api/v1/auth/register', {
       email,
       password: PASSWORD,
       displayName: 'Route Test',
+      organizationId: org!.id,
     });
-    expect(reg.status).toBe(201);
+    expect(reg.status).toBe(202);
     await getDb().update(schema.users).set({ status: 'active' }).where(eq(schema.users.email, email));
 
     const res = await post('/api/v1/auth/login', { email, password: PASSWORD });

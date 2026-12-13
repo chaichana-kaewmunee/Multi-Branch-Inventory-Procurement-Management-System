@@ -29,7 +29,8 @@ async function makeOrg(tag: string): Promise<string> {
 }
 
 async function registerActive(email: string, displayName: string) {
-  const res = await registerUser({ email, password: PASSWORD, displayName });
+  const orgId = await makeOrg(`reg-${Math.random().toString(36).slice(2, 6)}`);
+  const res = await registerUser({ email, password: PASSWORD, displayName, organizationId: orgId });
   if (!res.userId) throw new Error('registerUser returned null userId');
   await db.update(schema.users).set({ status: 'active' }).where(eq(schema.users.id, res.userId));
   return { userId: res.userId };
@@ -74,7 +75,7 @@ describe('auth audit: logout over HTTP (BR-026)', () => {
   it('writes auth.logout with the session active org when one is set', async () => {
     const orgId = await makeOrg('logout-org');
     const email = emailFor('logout-org');
-    await registerUser({ email, password: PASSWORD, displayName: 'LogoutOrg' });
+    await registerUser({ email, password: PASSWORD, displayName: 'LogoutOrg', organizationId: orgId });
     const issued = await loginWithOrg(email, orgId);
 
     const res = await app.handle(
@@ -98,7 +99,7 @@ describe('auth audit: logout over HTTP (BR-026)', () => {
 
   it('writes auth.logout with organization_id NULL when no org is set', async () => {
     const email = emailFor('logout-noorg');
-    await registerUser({ email, password: PASSWORD, displayName: 'LogoutNoOrg' });
+    await registerUser({ email, password: PASSWORD, displayName: 'LogoutNoOrg', organizationId: await makeOrg('logout-noorg') });
     const issued = await loginWithOrg(email, null);
 
     const res = await app.handle(

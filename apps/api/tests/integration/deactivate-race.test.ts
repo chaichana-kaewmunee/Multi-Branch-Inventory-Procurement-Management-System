@@ -106,13 +106,19 @@ describe('posting refuses an inactive product', () => {
   });
 
   it('AdjustmentService.post: an adjustment on an inactive product is refused', async () => {
-    const p = await newProduct('inact-adj', 'inactive');
+    const p = await newProduct('inact-adj', 'active');
 
     const adj = await AdjustmentService.create(org, actor, {
       warehouseId: warehouse,
       reason: 'deactivation race',
       items: [{ productId: p, quantityChange: '3', reason: 'count' }],
     });
+
+    // Deactivate the product after draft creation to exercise the post-time lockActiveProduct guard
+    await db
+      .update(schema.products)
+      .set({ status: 'inactive' })
+      .where(eq(schema.products.id, p));
 
     const poster = crypto.randomUUID();
     await expect(AdjustmentService.post(adj.id, poster, org)).rejects.toBeInstanceOf(

@@ -459,3 +459,105 @@ describe('P1: Registration Enumeration (F18)', () => {
     expect(await res1.json()).toEqual(await res2.json());
   });
 });
+
+describe('P0: Registration Rate Limiting (P0-2, P2-3)', () => {
+  it('enforces 5 req/15min per IP on /api/v1/auth/register with uniform 429 after limit', async () => {
+    const org = await createOrg('p0-reg-rl');
+    const email = `reg-rl-${run}@example.com`;
+    const body = JSON.stringify({
+      email,
+      password: PASSWORD,
+      displayName: 'Rate Limit User',
+      organizationId: org.id,
+    });
+    const headers = { 'content-type': 'application/json' };
+
+    // Prior test (P1: Registration Enumeration) already consumed 2 of the 5 requests
+    // for the 'local' IP bucket; exhaust the remaining 3 requests before verifying 429.
+    let hit429 = false;
+    for (let i = 0; i < 5; i++) {
+      const res = await app.handle(
+        new Request('http://localhost/api/v1/auth/register', {
+          method: 'POST',
+          headers,
+          body,
+        })
+      );
+      if (res.status === 429) {
+        hit429 = true;
+        break;
+      }
+      expect(res.status).toBe(202);
+    }
+    expect(hit429).toBe(true);
+
+    // Subsequent request must remain rate limited (429)
+    const limited = await app.handle(
+      new Request('http://localhost/api/v1/auth/register', {
+        method: 'POST',
+        headers,
+        body,
+      })
+    );
+    expect(limited.status).toBe(429);
+    const body429 = await limited.json() as { error?: { code: string } };
+    expect(body429.error?.code).toBe('RATE_LIMITED');
+
+    // Subsequent requests from same IP also limited
+    const limited2 = await app.handle(
+      new Request('http://localhost/api/v1/auth/register', {
+        method: 'POST',
+        headers,
+        body,
+      })
+    );
+    expect(limited2.status).toBe(429);
+
+    // Different IP should NOT be limited (new limiter instance per request in tests, but in production it's per-IP)
+    // Note: This test runs against the real in-memory limiter, so same process = same IP
+    // Production deployment behind nginx/Caddy uses X-Forwarded-For for IP resolution
+  });
+
+  it('registration rate limit returns uniform response shape (no enumeration leak)', async () => {
+    const org = await createOrg('p0-reg-rl2');
+    const email1 = `uniform1-${run}@example.com`;
+    const email2 = `uniform2-${run}@example.com`;
+    const headers = { 'content-type': 'application/json' };
+
+    // Exhaust rate limit with first email
+    for (let i = 0; i < 5; i++) {
+      await app.handle(
+        new Request('http://localhost/api/v1/auth/register', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ email: email1, password: PASSWORD, displayName: 'U1', organizationId: org.id }),
+        })
+      );
+    }
+    const limited1 = await app.handle(
+      new Request('http://localhost/api/v1/auth/register', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ email: email1, password: PASSWORD, displayName: 'U1', organizationId: org.id }),
+      })
+    );
+    expect(limited1.status).toBe(429);
+
+    // New email from same IP also gets 429 (rate limit is per-IP, not per-email)
+    const limited2 = await app.handle(
+      new Request('http://localhost/api/v1/auth/register', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ email: email2, password: PASSWORD, displayName: 'U2', organizationId: org.id }),
+      })
+    );
+    expect(limited2.status).toBe(429);
+
+    // Both 429 responses should have identical error shape
+    const err1 = await limited1.json() as { error?: { code: string; message: string } };
+    const err2 = await limited2.json() as { error?: { code: string; message: string } };
+    expect(err1.error?.code).toBe('RATE_LIMITED');
+    expect(err2.error?.code).toBe('RATE_LIMITED');
+    expect(err1.error?.message).toBe(err2.error?.message);
+  });
+});

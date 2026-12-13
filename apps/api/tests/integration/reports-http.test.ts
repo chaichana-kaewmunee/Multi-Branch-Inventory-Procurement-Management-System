@@ -236,15 +236,20 @@ describe('Reports, CSV export, and Audit HTTP', () => {
 
   it('audit-logs, notifications, and audit/reconcile work with tenant isolation', async () => {
     const sAud = await userWithRole('aud-log', 'auditor');
-    const sOrgB = await userWithRole('aud-orgb', 'auditor', orgB);
-    const sOrgWide = await userWithRole('aud-wide', 'auditor', orgA, false);
+    const sOwnerA = await userWithRole('own-log', 'owner', orgA, false);
+    const sOwnerB = await userWithRole('own-orgb', 'owner', orgB, false);
+    const sOrgWide = await userWithRole('aud-wide', 'owner', orgA, false);
 
-    const logsRes = await req('GET', '/api/v1/audit-logs', sAud, orgA);
+    // Branch-scoped auditor is denied org-wide audit logs (F11)
+    const deniedLogsRes = await req('GET', '/api/v1/audit-logs', sAud, orgA);
+    expect(deniedLogsRes.status).toBe(403);
+
+    const logsRes = await req('GET', '/api/v1/audit-logs', sOwnerA, orgA);
     expect(logsRes.status).toBe(200);
     const logsBody = (await logsRes.json()) as { data: { total: number } };
     expect(logsBody.data.total).toBeGreaterThan(0);
 
-    const orgBLogsRes = await req('GET', '/api/v1/audit-logs', sOrgB, orgB);
+    const orgBLogsRes = await req('GET', '/api/v1/audit-logs', sOwnerB, orgB);
     expect(orgBLogsRes.status).toBe(200);
     expect(((await orgBLogsRes.json()) as { data: { total: number } }).data.total).toBe(0);
 

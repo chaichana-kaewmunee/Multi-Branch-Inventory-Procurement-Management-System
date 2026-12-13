@@ -12,6 +12,14 @@ const run = Date.now().toString(36);
 const emailFor = (tag: string) => `${tag}-${run}@test.local`;
 const PASSWORD = 'Integration-Pass-12345';
 
+async function makeOrg(tag: string) {
+  const [org] = await getDb()
+    .insert(schema.organizations)
+    .values({ name: `AuthTest ${tag} ${run}`, slug: `authtest-${tag}-${run}` })
+    .returning({ id: schema.organizations.id });
+  return org!.id;
+}
+
 afterAll(async () => {
   await closeDb();
 });
@@ -19,7 +27,7 @@ afterAll(async () => {
 describe('auth lockout (SEC-16)', () => {
   it('rejects further logins after repeated failures, even with the right password', async () => {
     const email = emailFor('lockout');
-    await registerUser({ email, password: PASSWORD, displayName: 'Lockout' });
+    await registerUser({ email, password: PASSWORD, displayName: 'Lockout', organizationId: await makeOrg('lock') });
 
     for (let i = 0; i < 5; i++) {
       await expect(login({ email, password: 'wrong-password-xx' })).rejects.toThrow();
@@ -35,7 +43,7 @@ describe('auth lockout (SEC-16)', () => {
 describe('revoked session (SEC-19)', () => {
   it('returns no session for a token after it has been revoked', async () => {
     const email = emailFor('revoke');
-    const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'Revoke' });
+    const { userId } = await registerUser({ email, password: PASSWORD, displayName: 'Revoke', organizationId: await makeOrg('rev') });
     if (!userId) throw new Error('registerUser returned null userId');
     await getDb().update(schema.users).set({ status: 'active' }).where(eq(schema.users.id, userId));
     const issued = await login({ email, password: PASSWORD });
@@ -58,7 +66,7 @@ describe('revoked session (SEC-19)', () => {
 describe('password never leaks (SEC-20)', () => {
   it('does not store the plain password in the users row', async () => {
     const email = emailFor('leak');
-    await registerUser({ email, password: PASSWORD, displayName: 'Leak' });
+    await registerUser({ email, password: PASSWORD, displayName: 'Leak', organizationId: await makeOrg('leak') });
 
     const db = getDb();
     const [row] = await db.select().from(schema.users).where(eq(schema.users.email, email));
