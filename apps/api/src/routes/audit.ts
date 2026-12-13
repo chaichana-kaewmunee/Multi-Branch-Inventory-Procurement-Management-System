@@ -22,7 +22,13 @@ async function gate(request: Request, permission: string) {
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
   }
-  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId, branchIds: result.access.branchIds };
+  return {
+    ok: true as const,
+    orgId: result.access.organizationId,
+    userId: session.ctx.userId,
+    branchIds: result.access.branchIds,
+    isOrgWide: result.access.isOrgWide,
+  };
 }
 
 export const auditRoutes = new Elysia({ prefix: '/api/v1' })
@@ -33,6 +39,11 @@ export const auditRoutes = new Elysia({ prefix: '/api/v1' })
       if (!g.ok) {
         set.status = g.status;
         return g.body;
+      }
+      // Audit logs contain org-wide administrative and cross-branch events; require org-wide scope (F11)
+      if (!g.isOrgWide) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Org-wide access required to view organization audit logs');
       }
       const db = getDb();
       const page = Math.max(1, query.page || 1);
@@ -114,7 +125,7 @@ export const auditRoutes = new Elysia({ prefix: '/api/v1' })
       set.status = g.status;
       return g.body;
     }
-    const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds);
+    const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds, g.isOrgWide);
     const result = await new StockReconciliationService().verifyAll(g.orgId, allowedWh);
     return { success: true, data: result };
   });

@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { requireSession } from './auth.js';
 import { authorize } from '../auth/rbac.js';
-import { AuthError, approveUser, listUsers, rejectUser } from '../auth/service.js';
+import { AuthError, approveUser, listUsers, rejectUser, unlockUser } from '../auth/service.js';
 import { AuditService } from '../inventory/audit.js';
 
 function errorBody(code: string, message: string) {
@@ -23,7 +23,13 @@ async function gate(request: Request, permission: string) {
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
   }
-  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId };
+  return {
+    ok: true as const,
+    orgId: result.access.organizationId,
+    userId: session.ctx.userId,
+    branchIds: result.access.branchIds,
+    isOrgWide: result.access.isOrgWide,
+  };
 }
 
 export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
@@ -46,14 +52,84 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
   )
   .post(
     '/:id/approve',
+    async ({ params, body, request, set }) => {
+      const g = await gate(request, 'member.manage');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+
+      let assignedBranchIds: string[] | undefined = body?.branchIds
+        ? Array.from(new Set(body.branchIds))
+        : undefined;
+
+      // Enforce branch-scope boundaries on approval (F5):
+      // Non-owner admins cannot mint zero-branch or out-of-scope staff accounts.
+      if (!g.isOrgWide) {
+        if (g.branchIds.size === 0) {
+          set.status = 403;
+          return errorBody('FORBIDDEN', 'No branch scope assigned to approve users');
+        }
+        if (assignedBranchIds && assignedBranchIds.length > 0) {
+          if (assignedBranchIds.some((id) => !g.branchIds.has(id))) {
+            set.status = 403;
+            return errorBody('FORBIDDEN', 'Cannot assign branches outside your own branch scope');
+          }
+        } else {
+          assignedBranchIds = Array.from(g.branchIds);
+        }
+      } else if (assignedBranchIds && assignedBranchIds.length > 0) {
+        const db = getDb();
+        const validBranches = await db
+          .select({ id: schema.branches.id })
+          .from(schema.branches)
+          .where(
+            and(
+              eq(schema.branches.organizationId, g.orgId),
+              inArray(schema.branches.id, assignedBranchIds),
+            ),
+          );
+        if (validBranches.length !== assignedBranchIds.length) {
+          set.status = 400;
+          return errorBody('VALIDATION_ERROR', 'One or more branch IDs do not belong to this organization');
+        }
+      }
+
+      try {
+        const data = await approveUser({
+          targetUserId: params.id,
+          adminUserId: g.userId,
+          organizationId: g.orgId,
+          branchIds: assignedBranchIds,
+        });
+        return { success: true, data };
+      } catch (err) {
+        if (err instanceof AuthError) {
+          set.status = err.status;
+          return errorBody(err.code, err.message);
+        }
+        throw err;
+      }
+    },
+    {
+      params: t.Object({ id: t.String({ format: 'uuid' }) }),
+      body: t.Optional(t.Object({ branchIds: t.Optional(t.Array(t.String({ format: 'uuid' }))) })),
+    },
+  )
+  .post(
+    '/:id/unlock',
     async ({ params, request, set }) => {
       const g = await gate(request, 'member.manage');
       if (!g.ok) {
         set.status = g.status;
         return g.body;
       }
+      if (!g.isOrgWide) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Only an organization owner can unlock accounts');
+      }
       try {
-        const data = await approveUser({
+        const data = await unlockUser({
           targetUserId: params.id,
           adminUserId: g.userId,
           organizationId: g.orgId,
@@ -175,46 +251,6 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
         return errorBody('VALIDATION_ERROR', 'Invalid role');
       }
 
-      // Enforce owner-only guard for assigning or modifying the 'owner' role
-      const [callerMembership] = await db
-        .select({ id: schema.memberships.id })
-        .from(schema.memberships)
-        .where(and(eq(schema.memberships.organizationId, g.orgId), eq(schema.memberships.userId, g.userId)));
-
-      const callerRoles = callerMembership
-        ? await db
-            .select({ name: schema.roles.name })
-            .from(schema.membershipRoles)
-            .innerJoin(schema.roles, eq(schema.roles.id, schema.membershipRoles.roleId))
-            .where(eq(schema.membershipRoles.membershipId, callerMembership.id))
-        : [];
-      const callerIsOwner = callerRoles.some((r) => r.name === 'owner');
-
-      const targetRoles = await db
-        .select({ name: schema.roles.name })
-        .from(schema.membershipRoles)
-        .innerJoin(schema.roles, eq(schema.roles.id, schema.membershipRoles.roleId))
-        .where(eq(schema.membershipRoles.membershipId, membership.id));
-      const targetIsOwner = targetRoles.some((r) => r.name === 'owner');
-
-      if ((body.roleName === 'owner' || targetIsOwner) && !callerIsOwner) {
-        set.status = 403;
-        return errorBody('FORBIDDEN', 'Only an organization owner can assign or modify the owner role');
-      }
-
-      if (targetIsOwner && body.roleName !== 'owner') {
-        const orgOwners = await db
-          .select({ membershipId: schema.memberships.id })
-          .from(schema.memberships)
-          .innerJoin(schema.membershipRoles, eq(schema.membershipRoles.membershipId, schema.memberships.id))
-          .innerJoin(schema.roles, eq(schema.roles.id, schema.membershipRoles.roleId))
-          .where(and(eq(schema.memberships.organizationId, g.orgId), eq(schema.roles.name, 'owner')));
-        if (orgOwners.length <= 1) {
-          set.status = 409;
-          return errorBody('CONFLICT', 'Cannot demote the last owner of the organization');
-        }
-      }
-
       // Validate that every requested branchId belongs to g.orgId (prevents cross-tenant branch injection)
       const uniqueBranchIds = Array.from(new Set(body.branchIds));
       if (uniqueBranchIds.length > 0) {
@@ -228,22 +264,119 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
         }
       }
 
-      // Prevent branch-scoped admins from self-escalating or granting branches outside their own scope
-      if (callerMembership && !callerIsOwner) {
-        const callerBranches = await db
-          .select({ branchId: schema.userBranchAccess.branchId })
-          .from(schema.userBranchAccess)
-          .where(eq(schema.userBranchAccess.membershipId, callerMembership.id));
-        if (callerBranches.length > 0) {
-          const allowedSet = new Set(callerBranches.map((b) => b.branchId));
-          if (uniqueBranchIds.length === 0 || uniqueBranchIds.some((id) => !allowedSet.has(id))) {
-            set.status = 403;
-            return errorBody('FORBIDDEN', 'Cannot grant branch access outside your own branch scope');
+      // Perform owner, last-owner, and branch-scope checks atomically inside db.transaction (F14, F15, F24)
+      const txResult = await db.transaction(async (tx) => {
+        // Lock the organization row to serialize concurrent owner/role mutations (F24)
+        await tx
+          .select({ id: schema.organizations.id })
+          .from(schema.organizations)
+          .where(eq(schema.organizations.id, g.orgId))
+          .for('update');
+
+        const [callerMembership] = await tx
+          .select({ id: schema.memberships.id })
+          .from(schema.memberships)
+          .where(and(eq(schema.memberships.organizationId, g.orgId), eq(schema.memberships.userId, g.userId)));
+
+        const callerRoles = callerMembership
+          ? await tx
+              .select({ name: schema.roles.name })
+              .from(schema.membershipRoles)
+              .innerJoin(schema.roles, eq(schema.roles.id, schema.membershipRoles.roleId))
+              .where(
+                and(
+                  eq(schema.membershipRoles.membershipId, callerMembership.id),
+                  isNull(schema.roles.organizationId),
+                ),
+              )
+          : [];
+        const callerIsOwner = callerRoles.some((r) => r.name === 'owner');
+
+        const targetRoles = await tx
+          .select({ name: schema.roles.name })
+          .from(schema.membershipRoles)
+          .innerJoin(schema.roles, eq(schema.roles.id, schema.membershipRoles.roleId))
+          .where(
+            and(
+              eq(schema.membershipRoles.membershipId, membership.id),
+              isNull(schema.roles.organizationId),
+            ),
+          );
+        const targetIsOwner = targetRoles.some((r) => r.name === 'owner');
+
+        if ((body.roleName === 'owner' || targetIsOwner) && !callerIsOwner) {
+          return {
+            ok: false as const,
+            status: 403,
+            body: errorBody('FORBIDDEN', 'Only an organization owner can assign or modify the owner role'),
+          };
+        }
+
+        if (targetIsOwner && body.roleName !== 'owner') {
+          const orgOwners = await tx
+            .select({ membershipId: schema.memberships.id })
+            .from(schema.memberships)
+            .innerJoin(schema.membershipRoles, eq(schema.membershipRoles.membershipId, schema.memberships.id))
+            .innerJoin(schema.roles, eq(schema.roles.id, schema.membershipRoles.roleId))
+            .where(
+              and(
+                eq(schema.memberships.organizationId, g.orgId),
+                eq(schema.memberships.status, 'active'),
+                isNull(schema.roles.organizationId),
+                eq(schema.roles.name, 'owner'),
+              ),
+            );
+          if (orgOwners.length <= 1) {
+            return {
+              ok: false as const,
+              status: 409,
+              body: errorBody('CONFLICT', 'Cannot demote the last owner of the organization'),
+            };
           }
         }
-      }
 
-      await db.transaction(async (tx) => {
+        // Prevent branch-scoped or zero-branch non-owner admins from escalating or
+        // modifying org-wide / out-of-scope members (F14, F15)
+        if (!callerIsOwner) {
+          const callerBranches = callerMembership
+            ? await tx
+                .select({ branchId: schema.userBranchAccess.branchId })
+                .from(schema.userBranchAccess)
+                .where(eq(schema.userBranchAccess.membershipId, callerMembership.id))
+            : [];
+          if (callerBranches.length === 0) {
+            return {
+              ok: false as const,
+              status: 403,
+              body: errorBody('FORBIDDEN', 'No branch scope assigned to manage member branch access'),
+            };
+          }
+          const allowedSet = new Set(callerBranches.map((b) => b.branchId));
+
+          const targetBranches = await tx
+            .select({ branchId: schema.userBranchAccess.branchId })
+            .from(schema.userBranchAccess)
+            .where(eq(schema.userBranchAccess.membershipId, membership.id));
+          if (
+            targetBranches.length === 0 ||
+            targetBranches.some((b) => !allowedSet.has(b.branchId))
+          ) {
+            return {
+              ok: false as const,
+              status: 403,
+              body: errorBody('FORBIDDEN', 'Cannot modify org-wide or out-of-scope member'),
+            };
+          }
+
+          if (uniqueBranchIds.length === 0 || uniqueBranchIds.some((id) => !allowedSet.has(id))) {
+            return {
+              ok: false as const,
+              status: 403,
+              body: errorBody('FORBIDDEN', 'Cannot grant branch access outside your own branch scope'),
+            };
+          }
+        }
+
         await tx.delete(schema.membershipRoles).where(eq(schema.membershipRoles.membershipId, membership.id));
         await tx.insert(schema.membershipRoles).values({ membershipId: membership.id, roleId: role.id });
 
@@ -266,7 +399,14 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
           },
           tx,
         );
+
+        return { ok: true as const };
       });
+
+      if (!txResult.ok) {
+        set.status = txResult.status;
+        return txResult.body;
+      }
 
       return { success: true, data: { membershipId: membership.id, roleName: body.roleName, branchIds: body.branchIds } };
     },

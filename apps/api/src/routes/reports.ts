@@ -28,7 +28,15 @@ async function gate(request: Request) {
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
   }
-  return { ok: true as const, orgId: result.access.organizationId, scope: await resolveAllowedWarehouseIds(result.access.organizationId, result.access.branchIds) };
+  return {
+    ok: true as const,
+    orgId: result.access.organizationId,
+    scope: await resolveAllowedWarehouseIds(
+      result.access.organizationId,
+      result.access.branchIds,
+      result.access.isOrgWide,
+    ),
+  };
 }
 
 function csvResponse(filename: string, csv: string) {

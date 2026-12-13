@@ -27,7 +27,13 @@ async function gate(request: Request, permission: string, branchId?: string) {
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
   }
-  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId, branchIds: result.access.branchIds };
+  return {
+    ok: true as const,
+    orgId: result.access.organizationId,
+    userId: session.ctx.userId,
+    branchIds: result.access.branchIds,
+    isOrgWide: result.access.isOrgWide,
+  };
 }
 
 export const goodsReceiptRoutes = new Elysia({ prefix: '/api/v1/goods-receipts' })
@@ -39,7 +45,7 @@ export const goodsReceiptRoutes = new Elysia({ prefix: '/api/v1/goods-receipts' 
         set.status = g.status;
         return g.body;
       }
-      const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds);
+      const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds, g.isOrgWide);
       const r = await listGoodsReceipts(g.orgId, {
         poId: query.poId,
         warehouseId: query.warehouseId,

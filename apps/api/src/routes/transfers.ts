@@ -204,7 +204,11 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
     const { desc, inArray, or } = await import('drizzle-orm');
     const db = getDb();
     let allowedWhIds: string[] | null = null;
-    if (authResult.access.branchIds.size > 0) {
+    if (!authResult.access.isOrgWide) {
+      if (authResult.access.branchIds.size === 0) {
+        // Fail closed: zero-branch non-org-wide members have no branch visibility (F13)
+        return { success: true, data: { items: [] } };
+      }
       const whs = await db
         .select({ id: schema.warehouses.id })
         .from(schema.warehouses)

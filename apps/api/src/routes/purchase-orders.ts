@@ -35,7 +35,13 @@ async function gate(request: Request, permission: string, branchId?: string) {
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
   }
-  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId, branchIds: result.access.branchIds };
+  return {
+    ok: true as const,
+    orgId: result.access.organizationId,
+    userId: session.ctx.userId,
+    branchIds: result.access.branchIds,
+    isOrgWide: result.access.isOrgWide,
+  };
 }
 
 const uuid = t.String({ format: 'uuid' });
@@ -90,7 +96,7 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         set.status = g.status;
         return g.body;
       }
-      const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds);
+      const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds, g.isOrgWide);
       const r = await listPurchaseOrders(g.orgId, {
         status: query.status,
         supplierId: query.supplierId,

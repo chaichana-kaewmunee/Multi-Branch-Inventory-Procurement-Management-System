@@ -18,6 +18,8 @@ export type Access = {
   membershipId: string;
   permissions: ReadonlySet<string>;
   branchIds: ReadonlySet<string>;
+  /** True only when the membership holds the system 'owner' role (explicit org-wide scope, F4). */
+  isOrgWide: boolean;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -60,12 +62,26 @@ export async function loadAccess(userId: string, organizationId: string): Promis
     .from(schema.userBranchAccess)
     .where(eq(schema.userBranchAccess.membershipId, membership.id));
 
+  const ownerRows = await db
+    .select({ name: schema.roles.name })
+    .from(schema.membershipRoles)
+    .innerJoin(schema.roles, eq(schema.roles.id, schema.membershipRoles.roleId))
+    .where(
+      and(
+        eq(schema.membershipRoles.membershipId, membership.id),
+        isNull(schema.roles.organizationId),
+        eq(schema.roles.name, 'owner'),
+      ),
+    )
+    .limit(1);
+
   return {
     userId,
     organizationId,
     membershipId: membership.id,
     permissions: new Set(permissionRows.map((row) => row.key)),
     branchIds: new Set(branchRows.map((row) => row.branchId)),
+    isOrgWide: ownerRows.length > 0,
   };
 }
 
@@ -164,14 +180,17 @@ export async function resolveEntityBranch(
 
 
 /**
- * Returns the set of warehouse IDs accessible to a branch-scoped user,
- * or `null` when the user has org-wide access (no branch restrictions).
+ * Returns the set of warehouse IDs accessible to a member, or `null` ONLY when
+ * `isOrgWide` is explicitly true (system owner role).
+ * Fails closed (empty Set) when a non-org-wide member has zero branch assignments (F4/F5/F13).
  */
 export async function resolveAllowedWarehouseIds(
   organizationId: string,
   branchIds: ReadonlySet<string>,
+  isOrgWide = false,
 ): Promise<Set<string> | null> {
-  if (branchIds.size === 0) return null;
+  if (isOrgWide) return null;
+  if (branchIds.size === 0) return new Set<string>();
   const db = getDb();
   const rows = await db
     .select({ id: schema.warehouses.id })
