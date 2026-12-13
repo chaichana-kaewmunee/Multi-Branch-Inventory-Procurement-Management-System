@@ -42,6 +42,7 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   displayName: varchar('display_name', { length: 200 }).notNull(),
   status: varchar('status', { length: 20 }).$type<'pending' | 'active' | 'rejected'>().notNull().default('active'),
+  pendingOrganizationId: uuid('pending_organization_id').references(() => organizations.id),
   approvedBy: uuid('approved_by'),
   approvedAt: timestamp('approved_at', { withTimezone: true }),
   failedLoginCount: integer('failed_login_count').notNull().default(0),

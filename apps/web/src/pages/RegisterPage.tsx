@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Input, useToastStore } from '../components/ui';
 import { ThemeToggle } from '../components/layout/ThemeToggle';
 import { apiRequest, ApiClientError } from '../lib/api';
@@ -11,7 +11,9 @@ export function RegisterPage() {
   const toggleLocale = useI18nStore((s) => s.toggleLocale);
   const pushToast = useToastStore((s) => s.push);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
+  const [organizationSlug, setOrganizationSlug] = useState(searchParams.get('org') ?? '');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,7 +33,7 @@ export function RegisterPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!displayName.trim() || !email.trim() || missingRules.length > 0) {
+    if (!organizationSlug.trim() || !displayName.trim() || !email.trim() || missingRules.length > 0) {
       setError(t('registerValidationError'));
       return;
     }
@@ -45,6 +47,7 @@ export function RegisterPage() {
       await apiRequest('/api/v1/auth/register', {
         method: 'POST',
         body: JSON.stringify({
+          organizationSlug: organizationSlug.trim().toLowerCase(),
           displayName: displayName.trim(),
           email: email.trim(),
           password,
@@ -76,6 +79,13 @@ export function RegisterPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <Input
+            id="register-org"
+            label="Organization Code"
+            value={organizationSlug}
+            onChange={(e) => setOrganizationSlug(e.target.value)}
+            placeholder="acme-corp"
+          />
           <Input
             id="register-name"
             label={t('displayName')}

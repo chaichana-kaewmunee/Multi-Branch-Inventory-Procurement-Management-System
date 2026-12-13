@@ -10,6 +10,7 @@ export type ApiConfig = {
   nodeEnv: string;
   sessionSecret: string;
   corsOrigin: string;
+  trustedProxies: string[];
 };
 
 const PLACEHOLDER_SECRETS = new Set(['change-me-to-a-long-random-string']);
@@ -51,11 +52,20 @@ export function parseConfig(source: Record<string, string | undefined>): ApiConf
     );
   }
 
+  const rawTrustedProxies = optionalValue(source, 'TRUSTED_PROXIES', '');
+  const trustedProxies = rawTrustedProxies
+    ? rawTrustedProxies
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
   return {
     databaseUrl,
     port,
     nodeEnv: optionalValue(source, 'NODE_ENV', 'production'),
     sessionSecret,
     corsOrigin: optionalValue(source, 'CORS_ORIGIN', 'http://localhost:5173'),
+    trustedProxies,
   };
 }

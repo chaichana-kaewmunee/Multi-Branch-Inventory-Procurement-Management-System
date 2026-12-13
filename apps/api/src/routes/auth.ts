@@ -7,22 +7,19 @@ import { and, eq } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { AuthError, createSession, login, registerUser, resolveSession, revokeSession, listSessions } from '../auth/service.js';
 import type { SessionContext } from '../auth/service.js';
-import { SESSION_COOKIE, clearSessionCookie, readCookie, sessionCookie } from '../auth/http.js';
+import { SESSION_COOKIE, clearSessionCookie, readCookie, resolveClientIp, sessionCookie } from '../auth/http.js';
 import { createRateLimiter } from '../auth/rate-limit.js';
 import { env } from '../env.js';
 
 const loginLimiter = createRateLimiter(10, 15 * 60 * 1000);
 const registerLimiter = createRateLimiter(5, 15 * 60 * 1000);
 
-function clientIp(request: Request): string {
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
-  const xff = request.headers.get('x-forwarded-for');
-  if (xff) {
-    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
-    if (parts.length > 0) return parts[parts.length - 1]!;
+function getPeerIp(request: Request, server: { requestIP?: (req: Request) => { address: string } | null } | null): string | null {
+  try {
+    return server?.requestIP?.(request)?.address ?? null;
+  } catch {
+    return null;
   }
-  return 'local';
 }
 
 function fail(status: number, code: string, message: string) {
@@ -50,16 +47,17 @@ export async function requireSession(
 export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
   .post(
     '/register',
-    async ({ body, request, set }) => {
-      const ip = clientIp(request);
+    async ({ body, request, set, server }) => {
+      const ip = resolveClientIp(request, getPeerIp(request, server), env.trustedProxies);
       if (!registerLimiter.hit(`reg:${ip}`)) {
         set.status = 429;
         return { success: false, error: { code: 'RATE_LIMITED', message: 'Too many registration attempts' } };
       }
       try {
-        const { userId } = await registerUser(body);
-        set.status = 201;
-        return { success: true, data: { userId } };
+        await registerUser(body);
+        // Uniform 202 response so existing vs new emails cannot be enumerated (F18)
+        set.status = 202;
+        return { success: true, data: { accepted: true } };
       } catch (err) {
         if (err instanceof AuthError) {
           set.status = err.status;
@@ -73,19 +71,21 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
         email: t.String({ format: 'email', maxLength: 255 }),
         password: t.String({ minLength: 12, maxLength: 128 }),
         displayName: t.String({ minLength: 1, maxLength: 200 }),
+        organizationId: t.Optional(t.String({ format: 'uuid' })),
+        organizationSlug: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
       }),
     },
   )
   .post(
     '/login',
-    async ({ body, request, set }) => {
-      const ip = clientIp(request);
+    async ({ body, request, set, server }) => {
+      const ip = resolveClientIp(request, getPeerIp(request, server), env.trustedProxies);
       if (!loginLimiter.hit(`ip:${ip}`)) {
         set.status = 429;
         return { success: false, error: { code: 'RATE_LIMITED', message: 'Too many login attempts' } };
       }
       try {
-        const issued = await login(body);
+        const issued = await login({ ...body, clientIp: ip });
         set.headers['set-cookie'] = sessionCookie(issued.token, undefined, env.nodeEnv);
         return {
           success: true,
