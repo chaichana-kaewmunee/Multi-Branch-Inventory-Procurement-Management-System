@@ -86,9 +86,16 @@ const router = createBrowserRouter([
 ]);
 
 function RootApp() {
+  const userId = useAuthStore((s) => s.user?.userId ?? null);
+
   useEffect(() => {
     void hydrateAuth();
   }, []);
+
+  // Clear React Query cache whenever auth user clears (401 expiry/revocation) or switches (F26/F27/F28)
+  useEffect(() => {
+    queryClient.clear();
+  }, [userId]);
 
   return (
     <QueryClientProvider client={queryClient}>

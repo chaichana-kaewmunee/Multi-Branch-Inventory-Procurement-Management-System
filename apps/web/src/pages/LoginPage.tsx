@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button, Input } from '../components/ui';
 import { ThemeToggle } from '../components/layout/ThemeToggle';
 import { apiRequest, ApiClientError } from '../lib/api';
@@ -11,6 +12,7 @@ export function LoginPage() {
   const locale = useI18nStore((s) => s.locale);
   const toggleLocale = useI18nStore((s) => s.toggleLocale);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,6 +33,7 @@ export function LoginPage() {
         method: 'POST',
         body: JSON.stringify({ email: email.trim(), password }),
       });
+      queryClient.clear();
       await hydrateAuth();
       navigate('/', { replace: true });
     } catch (err) {

@@ -19,7 +19,8 @@ export function OrgSwitcher() {
         value={activeOrgId ?? ''}
         onChange={(e) => {
           setActiveOrganizationId(e.target.value);
-          void qc.invalidateQueries();
+          // Remove cached queries immediately so previous-org data is never displayed while refetching (F26/F27/F28)
+          qc.removeQueries();
         }}
         className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)]"
       >

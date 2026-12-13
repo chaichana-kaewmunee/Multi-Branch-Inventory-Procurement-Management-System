@@ -1,9 +1,10 @@
 /** Client-side CSV helpers (UTF-8 with BOM so Excel opens Thai text correctly). */
 
-/** Neutralises spreadsheet formula injection (=, +, -, @, tab, CR) and quotes the cell. */
+/** Neutralises spreadsheet formula injection (=, +, -, @, tab, CR, LF, and leading whitespace/ASCII control chars) and quotes the cell (F25). */
 export function csvCell(value: unknown): string {
   let s = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  // eslint-disable-next-line no-control-regex
+  if (/^[\s\x00-\x1f]*[=+\-@]|^[\t\r\n]/.test(s)) s = `'${s}`;
   return `"${s.replace(/"/g, '""')}"`;
 }
 

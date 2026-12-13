@@ -35,6 +35,7 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-STOCKFLOW <no-reply@stockflow.local>}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
     ports:
       - "127.0.0.1:3000:3000"
 
@@ -47,7 +48,8 @@ services:
     depends_on:
       - api
     ports:
-      - "5173:80"
+      # Bind to loopback only so cleartext HTTP is never exposed publicly bypassing Caddy TLS (F16)
+      - "127.0.0.1:5173:80"
 
 volumes:
   stockflow-db-data:
