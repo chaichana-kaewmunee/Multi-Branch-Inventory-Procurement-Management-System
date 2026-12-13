@@ -30,11 +30,32 @@ export async function createStockCount(
   const db = getDb();
   return db.transaction(async (tx) => {
     const [wh] = await tx
-      .select({ id: schema.warehouses.id })
+      .select({ id: schema.warehouses.id, isActive: schema.warehouses.isActive })
       .from(schema.warehouses)
       .where(and(eq(schema.warehouses.id, input.warehouseId), eq(schema.warehouses.organizationId, orgId)))
       .limit(1);
     if (!wh) return fail(404, 'NOT_FOUND', 'Warehouse not found');
+    if (!wh.isActive) return fail(409, 'CONFLICT', 'Warehouse is inactive');
+
+    let targetProductIds = input.productIds ? Array.from(new Set(input.productIds)) : undefined;
+    if (!targetProductIds || targetProductIds.length === 0) {
+      const balances = await tx
+        .select({ productId: schema.stockBalances.productId })
+        .from(schema.stockBalances)
+        .where(and(eq(schema.stockBalances.organizationId, orgId), eq(schema.stockBalances.warehouseId, wh.id)));
+      targetProductIds = balances.map((b) => b.productId);
+    }
+
+    // Validate all productIds BEFORE inserting stock_counts or items so no partial commit occurs (F9, F23)
+    for (const productId of targetProductIds) {
+      const [prod] = await tx
+        .select({ id: schema.products.id, status: schema.products.status })
+        .from(schema.products)
+        .where(and(eq(schema.products.id, productId), eq(schema.products.organizationId, orgId)))
+        .limit(1);
+      if (!prod) return fail(404, 'NOT_FOUND', `Product ${productId} not found`);
+      if (prod.status !== 'active') return fail(409, 'CONFLICT', `Product ${productId} is inactive`);
+    }
 
     const [stockCount] = await tx
       .insert(schema.stockCounts)
@@ -48,24 +69,8 @@ export async function createStockCount(
       .returning();
     if (!stockCount) return fail(500, 'INTERNAL_ERROR', 'Failed to create stock count');
 
-    let targetProductIds = input.productIds ? Array.from(new Set(input.productIds)) : undefined;
-    if (!targetProductIds || targetProductIds.length === 0) {
-      const balances = await tx
-        .select({ productId: schema.stockBalances.productId })
-        .from(schema.stockBalances)
-        .where(and(eq(schema.stockBalances.organizationId, orgId), eq(schema.stockBalances.warehouseId, wh.id)));
-      targetProductIds = balances.map((b) => b.productId);
-    }
-
     const items: StockCountItemRow[] = [];
     for (const productId of targetProductIds) {
-      const [prod] = await tx
-        .select({ id: schema.products.id })
-        .from(schema.products)
-        .where(and(eq(schema.products.id, productId), eq(schema.products.organizationId, orgId)))
-        .limit(1);
-      if (!prod) return fail(404, 'NOT_FOUND', `Product ${productId} not found`);
-
       const [bal] = await tx
         .select({ quantity: schema.stockBalances.quantity })
         .from(schema.stockBalances)
@@ -134,28 +139,34 @@ export async function recordStockCountItems(
       return fail(409, 'INVALID_STATE_TRANSITION', 'Items can only be recorded in draft or counting state');
     }
 
+    // Validate ALL items (format + active product existence) BEFORE any DB mutation
+    // so db.transaction never commits partial writes while skipping auditService.log (F9, F23)
+    const validatedItems: Array<{ productId: string; formatted: string }> = [];
     for (const item of itemsInput) {
+      const rawQty = String(item.countedQuantity).trim();
+      if (!/^\d+(\.\d{1,3})?$/.test(rawQty)) {
+        return fail(400, 'VALIDATION_ERROR', 'countedQuantity must be a non-negative decimal with up to 3 places');
+      }
       const [prod] = await tx
-        .select({ id: schema.products.id })
+        .select({ id: schema.products.id, status: schema.products.status })
         .from(schema.products)
         .where(and(eq(schema.products.id, item.productId), eq(schema.products.organizationId, orgId)))
         .limit(1);
       if (!prod) return fail(404, 'NOT_FOUND', `Product ${item.productId} not found`);
+      if (prod.status !== 'active') return fail(409, 'CONFLICT', `Product ${item.productId} is inactive`);
+      validatedItems.push({ productId: item.productId, formatted: Number(rawQty).toFixed(3) });
+    }
 
+    for (const { productId, formatted } of validatedItems) {
       const [existing] = await tx
         .select()
         .from(schema.stockCountItems)
         .where(and(
           eq(schema.stockCountItems.stockCountId, sc.id),
-          eq(schema.stockCountItems.productId, item.productId),
+          eq(schema.stockCountItems.productId, productId),
         ))
         .limit(1);
 
-      const rawQty = String(item.countedQuantity).trim();
-      if (!/^\d+(\.\d{1,3})?$/.test(rawQty)) {
-        return fail(400, 'VALIDATION_ERROR', 'countedQuantity must be a non-negative decimal with up to 3 places');
-      }
-      const formatted = Number(rawQty).toFixed(3);
       if (existing) {
         await tx
           .update(schema.stockCountItems)
@@ -165,7 +176,7 @@ export async function recordStockCountItems(
         await tx.insert(schema.stockCountItems).values({
           organizationId: orgId,
           stockCountId: sc.id,
-          productId: item.productId,
+          productId,
           countedQuantity: formatted,
           variance: null,
         });

@@ -124,7 +124,7 @@ export async function createPurchaseOrder(
     if (!supplier.isActive) return fail(409, 'SUPPLIER_INACTIVE', 'Supplier is inactive');
 
     const [warehouse] = await tx
-      .select({ id: schema.warehouses.id })
+      .select({ id: schema.warehouses.id, isActive: schema.warehouses.isActive })
       .from(schema.warehouses)
       .where(
         and(
@@ -134,16 +134,20 @@ export async function createPurchaseOrder(
       )
       .limit(1);
     if (!warehouse) return fail(404, 'NOT_FOUND', 'Warehouse not found');
+    if (!warehouse.isActive) return fail(409, 'CONFLICT', 'Warehouse is inactive');
 
     const productIds = [...new Set(input.items.map((i) => i.productId))];
     const products = await tx
-      .select({ id: schema.products.id })
+      .select({ id: schema.products.id, status: schema.products.status })
       .from(schema.products)
       .where(
         and(eq(schema.products.organizationId, orgId), inArray(schema.products.id, productIds)),
       );
     if (products.length !== productIds.length) {
       return fail(404, 'NOT_FOUND', 'Product not found');
+    }
+    if (products.some((p) => p.status !== 'active')) {
+      return fail(409, 'CONFLICT', 'One or more products are inactive');
     }
 
     const documentNo = await CounterService.increment(tx, orgId, 'PO', year, 6);

@@ -37,23 +37,42 @@ export class TransferService {
 
     const db = getDb();
     return await db.transaction(async (tx) => {
-      const [srcWh] = await tx.select({ id: schema.warehouses.id }).from(schema.warehouses)
+      const [srcWh] = await tx
+        .select({ id: schema.warehouses.id, isActive: schema.warehouses.isActive })
+        .from(schema.warehouses)
         .where(and(eq(schema.warehouses.id, data.sourceWarehouseId), eq(schema.warehouses.organizationId, organizationId)))
         .limit(1);
       if (!srcWh) throw new TransferError(404, 'NOT_FOUND', 'Source warehouse not found');
+      if (!srcWh.isActive) throw new TransferError(409, 'CONFLICT', 'Source warehouse is inactive');
 
-      const [dstWh] = await tx.select({ id: schema.warehouses.id }).from(schema.warehouses)
+      const [dstWh] = await tx
+        .select({ id: schema.warehouses.id, isActive: schema.warehouses.isActive })
+        .from(schema.warehouses)
         .where(and(eq(schema.warehouses.id, data.destinationWarehouseId), eq(schema.warehouses.organizationId, organizationId)))
         .limit(1);
       if (!dstWh) throw new TransferError(404, 'NOT_FOUND', 'Destination warehouse not found');
+      if (!dstWh.isActive) throw new TransferError(409, 'CONFLICT', 'Destination warehouse is inactive');
 
       const productIds = [...new Set(data.items.map((i) => i.productId))];
       const foundProducts = await tx
-        .select({ id: schema.products.id })
+        .select({ id: schema.products.id, status: schema.products.status })
         .from(schema.products)
         .where(and(eq(schema.products.organizationId, organizationId), inArray(schema.products.id, productIds)));
       if (foundProducts.length !== productIds.length) {
         throw new TransferError(404, 'NOT_FOUND', 'Product not found');
+      }
+      if (foundProducts.some((p) => p.status !== 'active')) {
+        throw new TransferError(409, 'CONFLICT', 'One or more products are inactive');
+      }
+
+      // Validate tenant ownership of every unitId (F22)
+      const unitIds = [...new Set(data.items.map((i) => i.unitId))];
+      const foundUnits = await tx
+        .select({ id: schema.productUnits.id })
+        .from(schema.productUnits)
+        .where(and(eq(schema.productUnits.organizationId, organizationId), inArray(schema.productUnits.id, unitIds)));
+      if (foundUnits.length !== unitIds.length) {
+        throw new TransferError(404, 'NOT_FOUND', 'Unit not found');
       }
 
       const [transfer] = await tx.insert(schema.stockTransfers).values({
@@ -100,6 +119,22 @@ export class TransferService {
 
       if (!transfer) throw new TransferError(404, 'NOT_FOUND', 'Transfer not found');
       if (transfer.status !== 'draft') throw new TransferError(400, 'INVALID_STATE', 'Only draft transfers can be dispatched');
+
+      // Lock destination warehouse FOR UPDATE and verify it is active so stock cannot be stranded (F10)
+      const [dstWh] = await tx
+        .select({ id: schema.warehouses.id, isActive: schema.warehouses.isActive })
+        .from(schema.warehouses)
+        .where(
+          and(
+            eq(schema.warehouses.id, transfer.destinationWarehouseId),
+            eq(schema.warehouses.organizationId, organizationId),
+          ),
+        )
+        .limit(1)
+        .for('update');
+      if (!dstWh || !dstWh.isActive) {
+        throw new TransferError(409, 'CONFLICT', 'Destination warehouse is inactive');
+      }
 
       const items = await tx.select().from(schema.stockTransferItems).where(eq(schema.stockTransferItems.stockTransferId, id));
       const docNo = await CounterService.increment(tx, organizationId, 'TRF', new Date().getFullYear());

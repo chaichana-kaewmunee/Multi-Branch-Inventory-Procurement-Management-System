@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, sql, count, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { CounterService } from '../inventory/counter.js';
 import { auditService } from '../inventory/audit.js';
-import { postStockMovement } from '../inventory/stock.js';
+import { InactiveProductError, InactiveWarehouseError, postStockMovement } from '../inventory/stock.js';
 import type { Result } from '../catalog/service.js';
 import { fail, ok } from '../catalog/service.js';
 
@@ -41,6 +41,7 @@ export async function createGoodsReceipt(
       where: and(eq(schema.warehouses.id, input.warehouseId), eq(schema.warehouses.organizationId, orgId)),
     });
     if (!wh) return fail(404, 'NOT_FOUND', 'Warehouse not found');
+    if (!wh.isActive) return fail(409, 'CONFLICT', 'Warehouse is inactive');
     if (po.warehouseId !== input.warehouseId) {
       return fail(400, 'VALIDATION_ERROR', 'GRN warehouse must match the purchase order warehouse');
     }
@@ -123,8 +124,9 @@ export async function postGoodsReceipt(
   const db = getDb();
   const endpoint = `POST /api/v1/goods-receipts/${grnId}/post`;
 
-  return db.transaction(async (tx) => {
-    // 1. Lock GRN first so concurrent retries with the same Idempotency-Key serialize cleanly (C-03)
+  try {
+    return await db.transaction(async (tx) => {
+      // 1. Lock GRN first so concurrent retries with the same Idempotency-Key serialize cleanly (C-03)
     const [grn] = await tx.select().from(schema.goodsReceipts)
       .where(and(eq(schema.goodsReceipts.id, grnId), eq(schema.goodsReceipts.organizationId, orgId)))
       .for('update');
@@ -251,6 +253,12 @@ export async function postGoodsReceipt(
 
     return ok(postedGrn);
   });
+  } catch (err) {
+    if (err instanceof InactiveProductError || err instanceof InactiveWarehouseError) {
+      return fail(409, 'CONFLICT', err.message);
+    }
+    throw err;
+  }
 }
 
 export async function listGoodsReceipts(

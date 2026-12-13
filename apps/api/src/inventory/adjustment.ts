@@ -15,20 +15,24 @@ export class AdjustmentService {
     const db = getDb();
     return await db.transaction(async (tx) => {
       const [wh] = await tx
-        .select({ id: schema.warehouses.id })
+        .select({ id: schema.warehouses.id, isActive: schema.warehouses.isActive })
         .from(schema.warehouses)
         .where(and(eq(schema.warehouses.id, data.warehouseId), eq(schema.warehouses.organizationId, organizationId)))
         .limit(1);
       if (!wh) throw new Error('Warehouse not found');
+      if (!wh.isActive) throw new Error('Warehouse is inactive');
 
       const productIds = [...new Set(data.items.map((i) => i.productId))];
       if (productIds.length > 0) {
         const foundProducts = await tx
-          .select({ id: schema.products.id })
+          .select({ id: schema.products.id, status: schema.products.status })
           .from(schema.products)
           .where(and(eq(schema.products.organizationId, organizationId), inArray(schema.products.id, productIds)));
         if (foundProducts.length !== productIds.length) {
           throw new Error('Product not found');
+        }
+        if (foundProducts.some((p) => p.status !== 'active')) {
+          throw new Error('Product is inactive');
         }
       }
 

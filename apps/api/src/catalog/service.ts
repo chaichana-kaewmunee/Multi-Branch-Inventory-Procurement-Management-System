@@ -210,6 +210,26 @@ export async function deactivateProduct(
       return fail(409, 'CONFLICT', 'Product has stock and cannot be deactivated');
     }
 
+    // Reject deactivation while any dispatched (in-transit) transfer references this product (F7/F8/F10)
+    const [inTransit] = await tx
+      .select({ id: schema.stockTransfers.id })
+      .from(schema.stockTransfers)
+      .innerJoin(
+        schema.stockTransferItems,
+        eq(schema.stockTransferItems.stockTransferId, schema.stockTransfers.id),
+      )
+      .where(
+        and(
+          eq(schema.stockTransfers.organizationId, orgId),
+          eq(schema.stockTransfers.status, 'dispatched'),
+          eq(schema.stockTransferItems.productId, id),
+        ),
+      )
+      .limit(1);
+    if (inTransit) {
+      return fail(409, 'CONFLICT', 'Product has in-transit stock transfers and cannot be deactivated');
+    }
+
     const [row] = await tx
       .update(schema.products)
       .set({ status: 'inactive' })
@@ -317,6 +337,22 @@ export async function deactivateWarehouse(
       );
     if (Number(held?.total ?? 0) > 0) {
       return fail(409, 'CONFLICT', 'Warehouse holds stock and cannot be deactivated');
+    }
+
+    // Reject deactivation while any dispatched (in-transit) transfer targets this warehouse (F7/F8/F10)
+    const [inTransit] = await tx
+      .select({ id: schema.stockTransfers.id })
+      .from(schema.stockTransfers)
+      .where(
+        and(
+          eq(schema.stockTransfers.organizationId, orgId),
+          eq(schema.stockTransfers.status, 'dispatched'),
+          eq(schema.stockTransfers.destinationWarehouseId, id),
+        ),
+      )
+      .limit(1);
+    if (inTransit) {
+      return fail(409, 'CONFLICT', 'Warehouse has incoming in-transit stock transfers and cannot be deactivated');
     }
 
     const [row] = await tx
