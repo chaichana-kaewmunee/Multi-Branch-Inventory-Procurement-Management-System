@@ -3,10 +3,11 @@
  * logout and session revocation. Route handlers stay thin and call these.
  * Errors are domain-level and never reveal whether an email exists (I4).
  */
-import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '@stockflow/database';
 import { hashPassword, verifyPassword, generateToken, hashToken } from './crypto.js';
 import { SESSION_ABSOLUTE_MS } from './constants.js';
+import { createRateLimiter } from './rate-limit.js';
 import { env } from '../env.js';
 import { AuditService } from '../inventory/audit.js';
 import { sendAccountApprovedEmail } from '../notifications/email.js';
@@ -49,11 +50,21 @@ export type IssuedSession = {
 
 const INVALID_CREDENTIALS = 'Invalid email or password';
 
+// Per-(email, trustedClientIp) lockout limiter so an attacker from one IP cannot
+// globally lock out a legitimate user logging in from another IP (F6).
+const accountIpLockout = createRateLimiter(LOCKOUT_THRESHOLD, LOCKOUT_MS);
+
+export function resetAccountIpLockout(email: string, clientIp: string): void {
+  accountIpLockout.reset(`${email.trim().toLowerCase()}:${clientIp}`);
+}
+
 export async function registerUser(input: {
   email: string;
   password: string;
   displayName: string;
-}): Promise<{ userId: string }> {
+  organizationId?: string;
+  organizationSlug?: string;
+}): Promise<{ userId: string | null }> {
   const pw = input.password;
   if (
     pw.length < 12 ||
@@ -68,19 +79,48 @@ export async function registerUser(input: {
       'Password must be at least 12 characters and include uppercase, lowercase, number, and special character',
     );
   }
+  if (!input.organizationId && !input.organizationSlug) {
+    throw new AuthError(422, 'VALIDATION_ERROR', 'Organization is required for registration');
+  }
+
   const db = getDb();
   const email = input.email.trim().toLowerCase();
   const passwordHash = await hashPassword(input.password);
 
+  // Resolve target organization (must be active) so pending accounts are strictly tenant-bound (F1/F2)
+  const [targetOrg] = await db
+    .select({ id: schema.organizations.id })
+    .from(schema.organizations)
+    .where(
+      and(
+        input.organizationId
+          ? eq(schema.organizations.id, input.organizationId)
+          : eq(schema.organizations.slug, input.organizationSlug!.trim().toLowerCase()),
+        eq(schema.organizations.status, 'active'),
+      ),
+    )
+    .limit(1);
+
+  if (!targetOrg) {
+    // Uniform response: do not reveal whether the organization or email exists (F18)
+    return { userId: null };
+  }
+
   const existing = await db.query.users.findFirst({ where: eq(schema.users.email, email) });
   if (existing) {
-    // Uniform response: do not reveal that the email is taken (I4).
-    throw new AuthError(422, 'VALIDATION_ERROR', 'Registration could not be completed');
+    // Uniform response: do not reveal that the email is taken (I4 / F18).
+    return { userId: null };
   }
 
   const [user] = await db
     .insert(schema.users)
-    .values({ email, passwordHash, displayName: input.displayName.trim(), status: 'pending' })
+    .values({
+      email,
+      passwordHash,
+      displayName: input.displayName.trim(),
+      status: 'pending',
+      pendingOrganizationId: targetOrg.id,
+    })
     .returning({ id: schema.users.id, status: schema.users.status });
   if (!user) throw new Error('insert returned no user');
   return { userId: user.id };
@@ -90,14 +130,19 @@ export async function registerUser(input: {
 export async function login(input: {
   email: string;
   password: string;
+  clientIp?: string;
 }): Promise<IssuedSession> {
   const db = getDb();
   const email = input.email.trim().toLowerCase();
+  const ipKey = input.clientIp ? `${email}:${input.clientIp}` : null;
   const user = await db.query.users.findFirst({ where: eq(schema.users.email, email) });
   const now = new Date();
 
-  if (user?.lockedUntil && user.lockedUntil > now) {
-    throw new AuthError(429, 'RATE_LIMITED', 'Account temporarily locked; try again later');
+  const dbLocked = Boolean(user?.lockedUntil && user.lockedUntil > now);
+  if (dbLocked) {
+    // Run dummy Argon2id verification and return generic 401 to prevent email enumeration (F19/F20)
+    await verifyPassword(input.password, await getDummyHash()).catch(() => false);
+    throw new AuthError(401, 'UNAUTHORIZED', INVALID_CREDENTIALS);
   }
 
   // Always run a password verification so timing does not reveal account existence (I4).
@@ -107,15 +152,22 @@ export async function login(input: {
 
   if (!user || !ok) {
     if (user) {
-      const [updated] = await db
-        .update(schema.users)
-        .set({
-          failedLoginCount: sql`CASE WHEN ${schema.users.failedLoginCount} + 1 >= ${LOCKOUT_THRESHOLD} THEN 0 ELSE ${schema.users.failedLoginCount} + 1 END`,
-          lockedUntil: sql`CASE WHEN ${schema.users.failedLoginCount} + 1 >= ${LOCKOUT_THRESHOLD} THEN NOW() + (${LOCKOUT_MS} * INTERVAL '1 millisecond') ELSE ${schema.users.lockedUntil} END`,
-        })
-        .where(eq(schema.users.id, user.id))
-        .returning({ lockedUntil: schema.users.lockedUntil });
-      const wasLocked = Boolean(updated?.lockedUntil && updated.lockedUntil > now);
+      // Scope per-account lockout to (email, clientIp) when clientIp is known to prevent
+      // third-party indefinite global lockout DoS (F6); fall back to DB counter when no IP is supplied.
+      let wasLocked = false;
+      if (ipKey) {
+        wasLocked = !accountIpLockout.hit(ipKey);
+      } else {
+        const [updated] = await db
+          .update(schema.users)
+          .set({
+            failedLoginCount: sql`CASE WHEN ${schema.users.failedLoginCount} + 1 >= ${LOCKOUT_THRESHOLD} THEN 0 ELSE ${schema.users.failedLoginCount} + 1 END`,
+            lockedUntil: sql`CASE WHEN ${schema.users.failedLoginCount} + 1 >= ${LOCKOUT_THRESHOLD} THEN NOW() + (${LOCKOUT_MS} * INTERVAL '1 millisecond') ELSE ${schema.users.lockedUntil} END`,
+          })
+          .where(eq(schema.users.id, user.id))
+          .returning({ lockedUntil: schema.users.lockedUntil });
+        wasLocked = Boolean(updated?.lockedUntil && updated.lockedUntil > now);
+      }
       await new AuditService().log({
         organizationId: null,
         userId: user.id,
@@ -128,6 +180,17 @@ export async function login(input: {
     throw new AuthError(401, 'UNAUTHORIZED', INVALID_CREDENTIALS);
   }
 
+  if (ipKey) {
+    // Reject if this (email, clientIp) pair is already locked out (F6/F19/F20)
+    // Check without consuming a failure token by testing reset only after passing.
+    // If a concurrent burst locked this IP pair, reject uniformly.
+    const allowed = accountIpLockout.hit(ipKey);
+    if (!allowed) {
+      throw new AuthError(401, 'UNAUTHORIZED', INVALID_CREDENTIALS);
+    }
+    accountIpLockout.reset(ipKey);
+  }
+
   if (user.status === 'pending') {
     throw new AuthError(403, 'FORBIDDEN', 'บัญชีของคุณอยู่ระหว่างรออนุมัติจากผู้ดูแลระบบ');
   }
@@ -135,10 +198,21 @@ export async function login(input: {
     throw new AuthError(403, 'FORBIDDEN', 'บัญชีของคุณถูกปฏิเสธการใช้งาน');
   }
 
-  await db
+  // Atomic conditional reset: if a concurrent burst locked the account in DB while
+  // Argon2id was running, abort without issuing a session (F21).
+  const [unlocked] = await db
     .update(schema.users)
     .set({ failedLoginCount: 0, lockedUntil: null })
-    .where(eq(schema.users.id, user.id));
+    .where(
+      and(
+        eq(schema.users.id, user.id),
+        or(isNull(schema.users.lockedUntil), lte(schema.users.lockedUntil, now)),
+      ),
+    )
+    .returning({ id: schema.users.id });
+  if (!unlocked) {
+    throw new AuthError(401, 'UNAUTHORIZED', INVALID_CREDENTIALS);
+  }
 
   // Session and audit row commit together (BR-026). No org is selected at login yet.
   return db.transaction(async (tx) => {
@@ -285,7 +359,12 @@ export async function listUsers(organizationId: string, statusFilter?: 'pending'
     return db
       .select(baseSelect)
       .from(schema.users)
-      .where(eq(schema.users.status, 'pending'))
+      .where(
+        and(
+          eq(schema.users.status, 'pending'),
+          eq(schema.users.pendingOrganizationId, organizationId),
+        ),
+      )
       .orderBy(desc(schema.users.createdAt));
   }
 
@@ -305,10 +384,14 @@ export async function listUsers(organizationId: string, statusFilter?: 'pending'
       .orderBy(desc(schema.users.createdAt));
   }
 
+  const pendingForOrg = and(
+    eq(schema.users.status, 'pending'),
+    eq(schema.users.pendingOrganizationId, organizationId),
+  );
   const scopeCondition =
     orgUserIds.length > 0
-      ? or(eq(schema.users.status, 'pending'), inArray(schema.users.id, orgUserIds))
-      : eq(schema.users.status, 'pending');
+      ? or(pendingForOrg, inArray(schema.users.id, orgUserIds))
+      : pendingForOrg;
 
   return db
     .select(baseSelect)
@@ -321,6 +404,7 @@ export async function approveUser(input: {
   targetUserId: string;
   adminUserId: string;
   organizationId: string;
+  branchIds?: string[];
 }) {
   const db = getDb();
   const result = await db.transaction(async (tx) => {
@@ -330,9 +414,15 @@ export async function approveUser(input: {
         email: schema.users.email,
         displayName: schema.users.displayName,
         status: schema.users.status,
+        pendingOrganizationId: schema.users.pendingOrganizationId,
       })
       .from(schema.users)
-      .where(eq(schema.users.id, input.targetUserId));
+      .where(
+        and(
+          eq(schema.users.id, input.targetUserId),
+          eq(schema.users.pendingOrganizationId, input.organizationId),
+        ),
+      );
 
     if (!existing) {
       throw new AuthError(404, 'NOT_FOUND', 'User not found');
@@ -344,8 +434,14 @@ export async function approveUser(input: {
     const now = new Date();
     const [updated] = await tx
       .update(schema.users)
-      .set({ status: 'active', approvedBy: input.adminUserId, approvedAt: now })
-      .where(and(eq(schema.users.id, input.targetUserId), eq(schema.users.status, 'pending')))
+      .set({ status: 'active', pendingOrganizationId: null, approvedBy: input.adminUserId, approvedAt: now })
+      .where(
+        and(
+          eq(schema.users.id, input.targetUserId),
+          eq(schema.users.status, 'pending'),
+          eq(schema.users.pendingOrganizationId, input.organizationId),
+        ),
+      )
       .returning({
         id: schema.users.id,
         email: schema.users.email,
@@ -368,7 +464,8 @@ export async function approveUser(input: {
         ),
       );
 
-    if (!existingMembership) {
+    let membershipId = existingMembership?.id;
+    if (!membershipId) {
       const [membership] = await tx
         .insert(schema.memberships)
         .values({
@@ -378,18 +475,28 @@ export async function approveUser(input: {
           isDefault: true,
         })
         .returning({ id: schema.memberships.id });
+      membershipId = membership?.id;
 
       const [staffRole] = await tx
         .select({ id: schema.roles.id })
         .from(schema.roles)
         .where(and(isNull(schema.roles.organizationId), eq(schema.roles.name, 'staff')));
 
-      if (membership && staffRole) {
+      if (membershipId && staffRole) {
         await tx
           .insert(schema.membershipRoles)
-          .values({ membershipId: membership.id, roleId: staffRole.id })
+          .values({ membershipId, roleId: staffRole.id })
           .onConflictDoNothing();
       }
+    }
+
+    // Assign explicit branch scope on approval (F5)
+    if (membershipId && input.branchIds && input.branchIds.length > 0) {
+      const uniqueBranches = [...new Set(input.branchIds)];
+      await tx
+        .insert(schema.userBranchAccess)
+        .values(uniqueBranches.map((branchId) => ({ membershipId, branchId })))
+        .onConflictDoNothing();
     }
 
     await new AuditService().log(
@@ -430,9 +537,19 @@ export async function rejectUser(input: {
   const db = getDb();
   return db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ id: schema.users.id, email: schema.users.email, status: schema.users.status })
+      .select({
+        id: schema.users.id,
+        email: schema.users.email,
+        status: schema.users.status,
+        pendingOrganizationId: schema.users.pendingOrganizationId,
+      })
       .from(schema.users)
-      .where(eq(schema.users.id, input.targetUserId));
+      .where(
+        and(
+          eq(schema.users.id, input.targetUserId),
+          eq(schema.users.pendingOrganizationId, input.organizationId),
+        ),
+      );
 
     if (!existing) {
       throw new AuthError(404, 'NOT_FOUND', 'User not found');
@@ -443,8 +560,14 @@ export async function rejectUser(input: {
 
     const [updated] = await tx
       .update(schema.users)
-      .set({ status: 'rejected' })
-      .where(and(eq(schema.users.id, input.targetUserId), eq(schema.users.status, 'pending')))
+      .set({ status: 'rejected', pendingOrganizationId: null })
+      .where(
+        and(
+          eq(schema.users.id, input.targetUserId),
+          eq(schema.users.status, 'pending'),
+          eq(schema.users.pendingOrganizationId, input.organizationId),
+        ),
+      )
       .returning({
         id: schema.users.id,
         email: schema.users.email,
@@ -468,6 +591,52 @@ export async function rejectUser(input: {
     );
 
     return updated!;
+  });
+}
+
+/** Clears a DB-level login lockout for a member belonging to the admin's organization (F6). */
+export async function unlockUser(input: {
+  targetUserId: string;
+  adminUserId: string;
+  organizationId: string;
+}) {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const [member] = await tx
+      .select({ userId: schema.memberships.userId })
+      .from(schema.memberships)
+      .where(
+        and(
+          eq(schema.memberships.organizationId, input.organizationId),
+          eq(schema.memberships.userId, input.targetUserId),
+        ),
+      )
+      .limit(1);
+    if (!member) {
+      throw new AuthError(404, 'NOT_FOUND', 'User not found');
+    }
+
+    const [updated] = await tx
+      .update(schema.users)
+      .set({ failedLoginCount: 0, lockedUntil: null })
+      .where(eq(schema.users.id, input.targetUserId))
+      .returning({ id: schema.users.id, email: schema.users.email });
+    if (!updated) {
+      throw new AuthError(404, 'NOT_FOUND', 'User not found');
+    }
+
+    await new AuditService().log(
+      {
+        organizationId: input.organizationId,
+        userId: input.adminUserId,
+        action: 'user.unlocked',
+        entityType: 'user',
+        entityId: input.targetUserId,
+        metadata: { email: updated.email },
+      },
+      tx,
+    );
+    return updated;
   });
 }
 
