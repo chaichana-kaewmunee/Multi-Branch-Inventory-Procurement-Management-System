@@ -1,4 +1,5 @@
 import { Elysia } from 'elysia';
+import { cors } from '@elysiajs/cors';
 import { getDb, closeDb } from '@stockflow/database';
 import { env } from './env.js';
 import { healthRoutes } from './routes/health.js';
@@ -15,7 +16,26 @@ import { auditRoutes } from './routes/audit.js';
 import { userApprovalRoutes } from './routes/users.js';
 import { AuthError } from './auth/service.js';
 
+function securityHeaders(isProd: boolean) {
+  return new Elysia().onBeforeHandle({ as: 'global' }, ({ set }) => {
+    set.headers['X-Content-Type-Options'] = 'nosniff';
+    set.headers['X-Frame-Options'] = 'DENY';
+    set.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin';
+    set.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()';
+    if (isProd) {
+      set.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains; preload';
+    }
+  });
+}
+
 const app = new Elysia()
+  .use(cors({
+    origin: env.corsOrigins,
+    credentials: true,
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  }))
+  .use(securityHeaders(env.nodeEnv === 'production'))
   .onError({ as: 'global' }, ({ code, error, set }) => {
     if (error instanceof AuthError) {
       set.status = error.status;
