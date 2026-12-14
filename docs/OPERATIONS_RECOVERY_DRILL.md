@@ -42,7 +42,10 @@ Verified end-to-end logical backup and full restoration into a fresh database, f
 
 ---
 
-## 3. Known Operational Boundaries (Production Checklist)
+## 3. Scope Caveats & Known Operational Boundaries (Production Checklist)
+
+> **Important Scope Note:** The `580 ms` restore time above was measured against a `1.55 MB` test dataset (`~9,500` core rows). It proves logical backup/restore correctness and schema/row-count parity, **not** production-scale RTO/RPO SLA. Before production go-live, repeat this drill against production-representative volume and run `StockReconciliationService.reconcile()` on the restored database to verify ledger-to-balance integrity.
 
 - Scheduled daily backups (`scripts/backup-db.sh`) must be wired to host cron/systemd timer and off-site storage (S3/R2/B2) on the production VPS.
 - `TRUSTED_PROXIES`, `SESSION_SECRET`, `POSTGRES_PASSWORD`, and `API_DB_PASSWORD` must be set to unique production values before exposing via Caddy HTTPS (`infra/docker/Caddyfile`).
+- Default demo accounts (`database/src/seed-demo.ts`) are blocked when `NODE_ENV=production` unless `ALLOW_DEMO_SEED=true` is explicitly set.

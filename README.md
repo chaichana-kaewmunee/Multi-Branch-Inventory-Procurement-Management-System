@@ -25,7 +25,7 @@ Full-stack multi-tenant (multi-organization, multi-branch) inventory and procure
 | Frontend   | React + TypeScript + Vite, TanStack Query, Zustand, Tailwind |
 | Backend    | Bun + Elysia + TypeScript                                    |
 | Database   | PostgreSQL 17 + Drizzle ORM                                  |
-| Testing    | Vitest (49 unit · 125 integration) · Playwright E2E (4)      |
+| Testing    | Vitest (49 unit · 125 integration) · Playwright E2E (5)      |
 | Infra & CI | Docker Compose (`db`, `api`, `web` Nginx), Caddy HTTPS, GitHub Actions |
 
 ## Quickstart (Production Docker Stack)
@@ -64,7 +64,7 @@ bun run --cwd apps/web lint
 bun run test:unit           # 49/49 passed
 bun run test:integration    # 125/125 passed (requires PostgreSQL 17)
 bun run --cwd apps/web build
-bunx playwright test --workers=1  # 4/4 passed (requires running stack)
+bunx playwright test --workers=1  # 5/5 passed (requires running stack)
 bun audit                   # 0 Critical / 0 High
 ```
 

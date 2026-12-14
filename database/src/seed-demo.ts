@@ -12,6 +12,13 @@ const DEMO_USERS = [
 ] as const;
 
 async function main() {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEED !== 'true') {
+    throw new Error(
+      'Refusing to seed default demo accounts in production (NODE_ENV=production). ' +
+        'Set ALLOW_DEMO_SEED=true explicitly only on an isolated demo environment.',
+    );
+  }
+
   const db = getDb();
   await seedRbac(db);
 
