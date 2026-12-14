@@ -10,20 +10,25 @@ All 28 findings from the security audit (`FINAL-REPORT.md`, commit `7094968a400d
 - **Phase 4 (Authentication Hardening):** Scoped per-account login lockout to `(email, trustedClientIp)` with an owner-only `POST /api/v1/users/:id/unlock` recovery route, returned uniform `202 Accepted` on `POST /api/v1/auth/register` and uniform `401` (after dummy Argon2id) on locked logins, and added an atomic conditional `locked_until` check before resetting lockout and issuing a session.
 - **Phase 5 (Infrastructure & Frontend):** Bound `web` in `docker-compose.yml` to `127.0.0.1:5173:80` and passed `TRUSTED_PROXIES` to `api`, added least-privilege `permissions: { contents: read }`, `persist-credentials: false`, and full 40-char commit SHA pinning to `.github/workflows/ci.yml`, expanded `csvCell()` to neutralize leading whitespace/LF/ASCII control characters, and cleared React Query cache on 401/user-switch (`main.tsx`), login (`LoginPage.tsx`), and org switch (`OrgSwitcher.tsx`).
 
-## 2. Verification Evidence
+## 2. Verification Evidence (Verified on `main`, 2026-12-14)
 
 | Check | Command | Result |
 | :--- | :--- | :--- |
 | TypeScript typecheck | `bun run typecheck` | PASS |
 | ESLint (`apps/api` + `apps/web`) | `bun run lint` | PASS |
-| Unit tests (incl. new security regression tests) | `bun run test:unit` | PASS (5 files, 22 tests) |
+| Dependency Security Audit | `bun audit --audit-level=high` | PASS (0 Critical / 0 High) |
+| Unit tests (incl. trusted proxy, config, headers, security regressions) | `bun run test:unit` | PASS (7 files, 49 tests) |
+| Full Integration tests (PostgreSQL 17, incl. security & concurrency invariants) | `bun run test:integration` | PASS (26 files, 125 tests) |
+| Playwright E2E tests | `bunx playwright test --workers=1` | PASS (4 files, 5 tests) |
 | Production build (`apps/web` + `apps/api`) | `bun run build` | PASS |
-| Live DB Migration (`0013_pending_user_org_binding.sql`) | `bun run db:migrate` (PostgreSQL 17) | PASS (applied 1, skipped 12) |
-| Live DB Security Regression Tests | `bun run --cwd apps/api vitest run --config vitest.integration.config.ts tests/integration/security-remediation-runtime.test.ts` | PASS (5/5 tests: P0 Cross-Org, P0 RBAC/Branch, P0 Lockout/Concurrency, P1 Inventory/Last-Owner, P1 Register Enumeration) |
+| Clean Empty DB Migration (`0000`–`0013`) | `bun run db:migrate` (PostgreSQL 17) | PASS (13/13 applied, 34 tables) |
+| Verification Security Re-Audit (12 modified units) | Post-remediation multi-agent re-audit | PASS (0 findings) |
+| GitHub Actions CI (`verify`, `integration`, `e2e`, `docker`) | `.github/workflows/ci.yml` | PASS (4/4 jobs green) |
 
-## 3. Remaining Risks & Operator Notes
+## 3. Production Operator Notes (Pre-Deployment Checklist)
 
-1. **Integration & E2E verification:** Run `bun run db:migrate`, `bun run test:integration`, and `bunx playwright test` against a live PostgreSQL 17 instance to verify DB-backed paths and update any existing integration/E2E tests that previously called `POST /api/v1/auth/register` without `organizationId`/`organizationSlug` or expected `201` with `userId`.
-2. **UI Registration Form:** `apps/web/src/pages/RegisterPage.tsx` should include an Organization Slug/Code field (or invite link query param) matching the new `organizationSlug` requirement on `POST /api/v1/auth/register`.
-3. **Audit Re-Run:** Re-running the full multi-agent security audit into a separate output directory is recommended after live integration/E2E verification and before merging to `main`.
-4. **Git State:** No commits or pushes were made; existing uncommitted changes (`THREAT-MODEL.md`, `0013_pending_user_org_binding.sql`, `_journal.json`) were preserved.
+All code-level remediation items, UI registration updates (`RegisterPage.tsx` org code field), full integration/E2E suites, and verification re-audit have been completed and merged to `main`. Before deploying to a public production VPS, operators must still configure environment-specific controls:
+
+1. **Secrets & Proxy Trust:** Set strong production values for `SESSION_SECRET`, `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, and `TRUSTED_PROXIES` (matching the Caddy/Nginx reverse-proxy CIDR).
+2. **Demo Seed Guard:** `database/src/seed-demo.ts` fails closed when `NODE_ENV=production` (unless `ALLOW_DEMO_SEED=true` is explicitly set on an isolated demo instance).
+3. **Production Backups & Email:** Wire `scripts/backup-db.sh` to host cron/systemd + off-site storage and verify `RESEND_API_KEY` delivery on the target domain.
