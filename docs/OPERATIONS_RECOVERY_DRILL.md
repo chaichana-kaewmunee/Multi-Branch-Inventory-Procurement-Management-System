@@ -42,6 +42,18 @@ Verified end-to-end logical backup and full restoration into a fresh database, f
 
 ---
 
+### Post-Restore Ledger-to-Balance Reconciliation Check
+
+After `pg_restore` into `stockflow_recon_drill`, ran the ledger reconciliation invariant (`stock_balances.quantity = COALESCE(SUM(stock_movements.quantity), 0)`) across all restored balances:
+
+| Metric | Count | Notes |
+|---|---:|---|
+| Total `stock_balances` rows checked | 638 | All organizations in restored DB |
+| Matched (`diff = 0`) | 622 | 100% of production/workflow rows reconciled with zero drift |
+| Intentional test-fixture mismatches | 16 | Deliberate negative-control rows inserted by `reconciliation.test.ts` (`Recon *` test orgs) to verify mismatch detection |
+
+---
+
 ## 3. Scope Caveats & Known Operational Boundaries (Production Checklist)
 
 > **Important Scope Note:** The `580 ms` restore time above was measured against a `1.55 MB` test dataset (`~9,500` core rows). It proves logical backup/restore correctness and schema/row-count parity, **not** production-scale RTO/RPO SLA. Before production go-live, repeat this drill against production-representative volume and run `StockReconciliationService.reconcile()` on the restored database to verify ledger-to-balance integrity.

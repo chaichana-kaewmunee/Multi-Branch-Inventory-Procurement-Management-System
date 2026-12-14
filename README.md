@@ -18,6 +18,23 @@ Full-stack multi-tenant (multi-organization, multi-branch) inventory and procure
 - **Insights, Audit & Print/Export:** Executive Dashboard, 6 branch-scoped operational reports + CSV export, Audit Trail Viewer (`/audit-logs`), Role & Branch Access UI (`/settings/access`), and Print/PDF document detail drawers.
 - **Enterprise UI ("Ledger Daylight"):** Responsive sidebar & mobile drawer, Light/Dark Mode toggle with persistence, and dynamic TH/EN i18n.
 
+## UI Screenshots
+
+| Executive Dashboard (Light) | Purchase Orders |
+| :---: | :---: |
+| ![Dashboard](docs/screenshots/dashboard-light.png) | ![Purchase Orders](docs/screenshots/purchase-orders.png) |
+
+| Stock Transfers | Audit Trail (Dark Mode) |
+| :---: | :---: |
+| ![Stock Transfers](docs/screenshots/transfers.png) | ![Audit Trail Dark](docs/screenshots/audit-logs-dark.png) |
+
+## Key Technical Decisions & Trade-offs
+
+- **Modular Monolith (Elysia + Bun) over Microservices:** Keeps procurement, receiving, transfers, adjustments, and audit logging inside single PostgreSQL ACID transactions (`FOR UPDATE` row locks) without distributed-saga complexity.
+- **Append-Only Stock Ledger + Database Triggers:** `stock_movements` and `audit_logs` are protected by PostgreSQL immutability triggers and a least-privilege `api_user` role (no `UPDATE`/`DELETE` grants), ensuring ledger-to-balance reconciliation (`StockReconciliationService`) can always detect tampering.
+- **Fail-Closed Multi-Tenant & Branch Isolation:** Organization scope is derived from server-side memberships (forged `X-Active-Organization` headers return `403`), and zero-branch non-owner accounts fail closed instead of inheriting unrestricted access.
+- **Stateful Cookie Sessions + CSRF + Scoped Lockout:** `HttpOnly; SameSite=Strict` cookies with Argon2id hashing, per-`(email, trustedClientIp)` lockout (preventing unauthenticated DoS against victim accounts), and explicit `TRUSTED_PROXIES` validation.
+
 ## Architecture Overview
 
 ```mermaid
