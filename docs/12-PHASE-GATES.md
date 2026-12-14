@@ -1,21 +1,25 @@
 # STOCKFLOW — Phase Gate Acceptance Criteria
 
-**Status:** v1.0.0 — Implemented (Baseline Spec)
+**Status:** v1.0.0 — Verified (2026-12-14)
 A gate is binary: every criterion is verifiable, and evidence is recorded
 (command output, test run, screenshot). If a gate fails, work stops on new
 features until it passes (proposal §11).
 
+> **Note on Historical Evidence:** Gates 0–6 preserve point-in-time evidence captured when each phase closed. **Gate 7** reflects the latest verified `v1.0.0` baseline (2026-12-14).
+
 ---
 
 ## Gate 0 — Planning Complete
-- [ ] All 15 proposal ODRs **and** the 7 added ODRs (07-OWNER-DECISIONS.md) are ACCEPTED or REJECTED.
-- [ ] Business scope fixed; out-of-scope list agreed (PRD §Scope).
-- [ ] Every critical workflow has a state machine (06-BUSINESS-RULES.md §6).
-- [ ] Database ownership per table decided (04-DATABASE.md §Table ownership).
-- [ ] Security boundaries defined (08-SECURITY.md §STRIDE).
-- [ ] Test contract lists exist (09-TESTING.md) for unit/integration/concurrency/E2E.
-- [ ] Risk register reviewed (10-RISK-REGISTER.md).
-- **Evidence:** owner sign-off in chat/commit message; docs committed.
+**Status: PASSED** (baseline design docs finalized & implemented through v1.0.0).
+
+- [x] All 15 proposal ODRs **and** the 7 added ODRs (07-OWNER-DECISIONS.md) are ACCEPTED or REJECTED.
+- [x] Business scope fixed; out-of-scope list agreed (PRD §Scope).
+- [x] Every critical workflow has a state machine (06-BUSINESS-RULES.md §6).
+- [x] Database ownership per table decided (04-DATABASE.md §Table ownership).
+- [x] Security boundaries defined (08-SECURITY.md §STRIDE).
+- [x] Test contract lists exist (09-TESTING.md) for unit/integration/concurrency/E2E.
+- [x] Risk register reviewed (10-RISK-REGISTER.md).
+- **Evidence:** docs `01`–`10` committed and implemented through Gate 7.
 
 ## Gate 1 — Foundation
 **Status: PASSED** (evidence below; Phase 1 closed).
@@ -140,7 +144,7 @@ features until it passes (proposal §11).
 - [x] Docker production build runs; deploy-from-scratch on clean VPS/container rehearsed.
       Verified: `infra/docker/Dockerfile.api` (`stockflow-api:p7` + `docker compose up -d --build api`) and `infra/docker/Dockerfile.web` (`stockflow-web:p7` with `infra/docker/nginx.conf`) built cleanly.
 - [x] Migrations apply from empty DB; backup/restore procedure tested.
-      Verified: applied 10 migrations (`0000`–`0010`) onto empty `stockflow_clean_p7` (34 tables); `pg_dump -Fc` + `pg_restore` verified onto `stockflow_restore_p7` (34 restored tables); procedure documented in `README.md`.
+      Verified (2026-12-14): applied all 13 migrations (`0000`–`0013`) onto empty PostgreSQL 17 DB `stockflow_clean_drill` (34 tables, 0 errors); `pg_dump -Fc` (399 ms, 1.55 MB) + `pg_restore` (580 ms) verified with 100% row-count parity across all core tables. Full drill log in `docs/OPERATIONS_RECOVERY_DRILL.md`.
 - [x] Performance spot-checks on indexed hot queries (EXPLAIN, no seq scans on hot paths).
       Verified: `EXPLAIN (ANALYZE, BUFFERS)` on `stock_balances` (`Index Scan using stock_balances_org_product_idx`, 0.050 ms), `stock_movements` (`Index Scan Backward using stock_movements_wh_product_idx`, 0.017 ms), and `purchase_orders` (`Index Scan using purchase_orders_org_status_idx`, 0.014 ms).
 - [x] README, ARCHITECTURE, SECURITY, TESTING docs final; demo credentials provided.

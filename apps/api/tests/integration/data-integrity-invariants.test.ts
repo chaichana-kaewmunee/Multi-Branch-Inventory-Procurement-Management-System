@@ -129,7 +129,7 @@ describe('Data Integrity & Concurrency Invariants', () => {
     expect(Number(dstBal?.quantity)).toBe(4);
     expect(Number(srcBal?.quantity) + Number(dstBal?.quantity)).toBe(10);
 
-    const recon = new StockReconciliationService(db);
+    const recon = new StockReconciliationService();
     const rows = await recon.reconcile(orgId);
     expect(rows.every((r) => r.isCorrect)).toBe(true);
   });
@@ -183,7 +183,7 @@ describe('Data Integrity & Concurrency Invariants', () => {
       .where(and(eq(schema.stockBalances.warehouseId, whSource), eq(schema.stockBalances.productId, productId)));
     expect(Number(bal?.quantity)).toBe(5);
 
-    const recon = new StockReconciliationService(db);
+    const recon = new StockReconciliationService();
     const rows = await recon.reconcile(orgId);
     expect(rows.every((r) => r.isCorrect)).toBe(true);
   });
