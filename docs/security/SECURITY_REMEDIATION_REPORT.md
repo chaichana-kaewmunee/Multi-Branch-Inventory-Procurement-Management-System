@@ -1,4 +1,4 @@
-﻿# StockFlow Security Remediation Report
+# StockFlow Security Remediation Report
 
 ## 1. Executive Summary
 
@@ -19,7 +19,7 @@ All 28 findings from the security audit (`FINAL-REPORT.md`, commit `7094968a400d
 | Dependency Security Audit | `bun audit --audit-level=high` | PASS (0 Critical / 0 High) |
 | Unit tests (incl. trusted proxy, config, headers, security regressions) | `bun run test:unit` | PASS (7 files, 49 tests) |
 | Full Integration tests (PostgreSQL 17, incl. security & concurrency invariants) | `bun run test:integration` | PASS (26 files, 125 tests) |
-| Playwright E2E tests | `bunx playwright test --workers=1` | PASS (4 files, 5 tests) |
+| Playwright E2E tests | `bunx playwright test --workers=1` | PASS (5 files, 6 tests) |
 | Production build (`apps/web` + `apps/api`) | `bun run build` | PASS |
 | Clean Empty DB Migration (`0000`–`0013`) | `bun run db:migrate` (PostgreSQL 17) | PASS (13/13 applied, 34 tables) |
 | Verification Security Re-Audit (12 modified units) | Post-remediation multi-agent re-audit | PASS (0 findings) |

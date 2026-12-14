@@ -18,6 +18,21 @@ Full-stack multi-tenant (multi-organization, multi-branch) inventory and procure
 - **Insights, Audit & Print/Export:** Executive Dashboard, 6 branch-scoped operational reports + CSV export, Audit Trail Viewer (`/audit-logs`), Role & Branch Access UI (`/settings/access`), and Print/PDF document detail drawers.
 - **Enterprise UI ("Ledger Daylight"):** Responsive sidebar & mobile drawer, Light/Dark Mode toggle with persistence, and dynamic TH/EN i18n.
 
+## Architecture Overview
+
+```mermaid
+flowchart LR
+  Browser["Browser (React + Vite + TanStack Query)"] -->|HTTPS / TLS| Caddy["Caddy Reverse Proxy"]
+  Caddy -->|"X-Forwarded-For (Trusted Proxy)"| Nginx["Nginx (Static Web + /api Proxy)"]
+  Nginx -->|/api/v1/*| API["Elysia API (Bun + TypeScript)"]
+  subgraph API["Elysia API (Modular Monolith)"]
+    Guard["Auth · CSRF · Rate Limit · RBAC · Branch Scope"]
+    Domain["Procurement · Receiving · Transfers · Adjustments · Counts · Reports"]
+    Guard --> Domain
+  end
+  Domain -->|Drizzle ORM + Row Locks| PG["PostgreSQL 17 (Append-Only Ledger & Immutable Audit Triggers)"]
+```
+
 ## Tech Stack
 
 | Layer      | Technology                                                   |
@@ -25,7 +40,7 @@ Full-stack multi-tenant (multi-organization, multi-branch) inventory and procure
 | Frontend   | React + TypeScript + Vite, TanStack Query, Zustand, Tailwind |
 | Backend    | Bun + Elysia + TypeScript                                    |
 | Database   | PostgreSQL 17 + Drizzle ORM                                  |
-| Testing    | Vitest (49 unit · 125 integration) · Playwright E2E (5)      |
+| Testing    | Vitest (49 unit · 125 integration) · Playwright E2E (6)      |
 | Infra & CI | Docker Compose (`db`, `api`, `web` Nginx), Caddy HTTPS, GitHub Actions |
 
 ## Quickstart (Production Docker Stack)
@@ -64,7 +79,7 @@ bun run --cwd apps/web lint
 bun run test:unit           # 49/49 passed
 bun run test:integration    # 125/125 passed (requires PostgreSQL 17)
 bun run --cwd apps/web build
-bunx playwright test --workers=1  # 5/5 passed (requires running stack)
+bunx playwright test --workers=1  # 6/6 passed (requires running stack)
 bun audit                   # 0 Critical / 0 High
 ```
 
