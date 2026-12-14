@@ -12,7 +12,7 @@ describe('parseConfig (fail closed)', () => {
     const cfg = parseConfig(valid);
     expect(cfg.port).toBe(3000);
     expect(cfg.nodeEnv).toBe('production');
-    expect(cfg.corsOrigin).toBe('http://localhost:5173');
+    expect(cfg.corsOrigins).toEqual(['http://localhost:5173']);
     expect(cfg.sessionSecret).toBe(SECRET);
   });
 
@@ -45,5 +45,20 @@ describe('parseConfig (fail closed)', () => {
 
   it.each(['0', '65536', '-1', '3000abc', '1.5'])('rejects invalid PORT %s', (port) => {
     expect(() => parseConfig({ ...valid, PORT: port })).toThrow('PORT must be an integer');
+  });
+
+  it('parses comma-separated CORS_ORIGIN and trims whitespace', () => {
+    const cfg = parseConfig({ ...valid, CORS_ORIGIN: 'http://a.com, http://b.com ,http://c.com' });
+    expect(cfg.corsOrigins).toEqual(['http://a.com', 'http://b.com', 'http://c.com']);
+  });
+
+  it('ignores empty entries in CORS_ORIGIN', () => {
+    const cfg = parseConfig({ ...valid, CORS_ORIGIN: 'http://a.com,,http://b.com,' });
+    expect(cfg.corsOrigins).toEqual(['http://a.com', 'http://b.com']);
+  });
+
+  it('falls back to default when CORS_ORIGIN is empty', () => {
+    const cfg = parseConfig({ ...valid, CORS_ORIGIN: '' });
+    expect(cfg.corsOrigins).toEqual(['http://localhost:5173']);
   });
 });

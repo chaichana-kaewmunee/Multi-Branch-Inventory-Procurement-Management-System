@@ -9,7 +9,7 @@ export type ApiConfig = {
   port: number;
   nodeEnv: string;
   sessionSecret: string;
-  corsOrigin: string;
+  corsOrigins: string[];
   trustedProxies: string[];
 };
 
@@ -60,12 +60,18 @@ export function parseConfig(source: Record<string, string | undefined>): ApiConf
         .filter(Boolean)
     : [];
 
+  const rawCorsOrigin = optionalValue(source, 'CORS_ORIGIN', 'http://localhost:5173');
+  const corsOrigins = rawCorsOrigin
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   return {
     databaseUrl,
     port,
     nodeEnv: optionalValue(source, 'NODE_ENV', 'production'),
     sessionSecret,
-    corsOrigin: optionalValue(source, 'CORS_ORIGIN', 'http://localhost:5173'),
+    corsOrigins,
     trustedProxies,
   };
 }
