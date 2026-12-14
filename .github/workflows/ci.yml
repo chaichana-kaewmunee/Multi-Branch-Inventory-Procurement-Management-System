@@ -26,14 +26,17 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Dependency security audit
+        run: bun audit --audit-level=high
+
       - name: Typecheck API
         run: bun run --cwd apps/api typecheck
 
       - name: Typecheck Web
         run: bun run --cwd apps/web typecheck
 
-      - name: Lint Web
-        run: bun run --cwd apps/web lint
+      - name: Lint API & Web
+        run: bun run lint
 
       - name: Unit tests
         run: bun run test:unit
@@ -42,6 +45,118 @@ jobs:
         run: |
           bun run --cwd apps/api build
           bun run --cwd apps/web build
+
+  integration:
+    runs-on: ubuntu-latest
+    needs: verify
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: stockflow
+          POSTGRES_PASSWORD: stockflow
+          POSTGRES_DB: stockflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-version: "1.4"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Apply migrations to clean PostgreSQL 17 database
+        env:
+          DATABASE_URL: postgresql://stockflow:stockflow@127.0.0.1:5432/stockflow
+        run: bun run db:migrate
+
+      - name: Provision least-privilege api_user role
+        env:
+          ADMIN_DATABASE_URL: postgresql://stockflow:stockflow@127.0.0.1:5432/stockflow
+          API_USER_PASSWORD: ci_api_password_123
+        run: bun run database/src/create-api-role.ts
+
+      - name: Integration tests
+        env:
+          DATABASE_URL: postgresql://api_user:ci_api_password_123@127.0.0.1:5432/stockflow
+          ADMIN_DATABASE_URL: postgresql://stockflow:stockflow@127.0.0.1:5432/stockflow
+          SESSION_SECRET: ci-test-session-secret-must-be-at-least-32-chars
+        run: bun run test:integration
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: verify
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: stockflow
+          POSTGRES_PASSWORD: stockflow
+          POSTGRES_DB: stockflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-version: "1.4"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Apply migrations & provision api_user role
+        env:
+          DATABASE_URL: postgresql://stockflow:stockflow@127.0.0.1:5432/stockflow
+          ADMIN_DATABASE_URL: postgresql://stockflow:stockflow@127.0.0.1:5432/stockflow
+          API_USER_PASSWORD: ci_api_password_123
+        run: |
+          bun run db:migrate
+          bun run database/src/create-api-role.ts
+
+      - name: Run Playwright E2E suite
+        run: |
+          cat <<'EOF' > .env
+          DATABASE_URL=postgresql://api_user:ci_api_password_123@127.0.0.1:5432/stockflow
+          ADMIN_DATABASE_URL=postgresql://stockflow:stockflow@127.0.0.1:5432/stockflow
+          SESSION_SECRET=ci-test-session-secret-must-be-at-least-32-chars
+          PORT=3000
+          CORS_ORIGIN=http://localhost:5173
+          EOF
+          bun --env-file=.env run dev:api &
+          API_PID=$!
+          trap "kill $API_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3000/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          bunx playwright test --workers=1
 
   docker:
     runs-on: ubuntu-latest
