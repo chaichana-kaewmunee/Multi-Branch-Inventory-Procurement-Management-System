@@ -1,6 +1,6 @@
-# STOCKFLOW — Software Requirements Specification (SRS)
+﻿# STOCKFLOW — Software Requirements Specification (SRS)
 
-**Status:** Draft v0.1 — Phase 0
+**Status:** v1.0.0 — Implemented (Baseline Spec)
 
 This document translates the PRD into verifiable software requirements.
 Requirement IDs are referenced from the testing strategy and phase gates.
@@ -156,7 +156,7 @@ Requirement IDs are referenced from the testing strategy and phase gates.
 | REST API     | Versioned `/api/v1`; JSON; standard success/error envelope; pagination |
 | Cookie auth  | `stockflow_session` HttpOnly cookie; CSRF protection for mutations   |
 | Idempotency  | Mutating workflow endpoints accept `Idempotency-Key` header          |
-| Database     | PostgreSQL 16+; TIMESTAMPTZ; NUMERIC(18,3) quantities                |
+| Database     | PostgreSQL 17+; TIMESTAMPTZ; NUMERIC(18,3) quantities                |
 | Docker       | `docker compose up` runs api, web, postgres                          |
 
 ---

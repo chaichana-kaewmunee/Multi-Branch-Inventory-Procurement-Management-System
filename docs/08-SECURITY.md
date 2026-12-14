@@ -1,6 +1,6 @@
-# STOCKFLOW — Security Design & Threat Model
+﻿# STOCKFLOW — Security Design & Threat Model
 
-**Status:** Draft v0.1 — Phase 0
+**Status:** v1.0.0 — Implemented (Baseline Spec)
 Approach: STRIDE-driven review of the session-auth, multi-tenant inventory
 system. This document defines both design and the security test list that
 gates release (see 09-TESTING.md).

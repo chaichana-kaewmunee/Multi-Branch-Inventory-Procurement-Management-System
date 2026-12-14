@@ -1,6 +1,6 @@
-# STOCKFLOW — Risk Register
+﻿# STOCKFLOW — Risk Register
 
-**Status:** Draft v0.1 — Phase 0
+**Status:** v1.0.0 — Implemented (Baseline Spec)
 Impact/severity: Critical · High · Medium · Low
 
 | ID   | Risk                                   | Impact   | Likelihood | Mitigation                                                            | Owner area |

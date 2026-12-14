@@ -1,6 +1,6 @@
 # STOCKFLOW — Phase Gate Acceptance Criteria
 
-**Status:** Draft v0.1 — Phase 0
+**Status:** v1.0.0 — Implemented (Baseline Spec)
 A gate is binary: every criterion is verifiable, and evidence is recorded
 (command output, test run, screenshot). If a gate fails, work stops on new
 features until it passes (proposal §11).
@@ -134,9 +134,9 @@ features until it passes (proposal §11).
 **Status: PASSED** (evidence below).
 
 - [x] Playwright critical journeys (09-TESTING.md §6) green.
-      Verified: `tests/e2e/critical-journeys.spec.ts` (`bunx playwright test` — 1/1 passed in 1.2s: unauthenticated redirect, login, dashboard, i18n toggle, navigation across all 8 modules, Reports Low Stock, logout, zero 5xx responses).
-- [x] Security regression suite green; manual red-team pass done.
-      Verified: `bun run test:unit` (19/19) and `bun run test:integration` (109/109 across 23 files, including `auth`, `auth-routes`, `auth-audit`, `rbac`, `rbac-http`, `goods-receipt-http` SEC-12/13, and `concurrency` C-01..C-07).
+      Verified: `tests/e2e/critical-journeys.spec.ts`, `tests/e2e/account-approval.spec.ts`, and `tests/e2e/workflows-and-security.spec.ts` (`bunx playwright test --workers=1` — 4/4 passed: unauthenticated redirect, negative login error handling, login, dashboard, i18n toggle, navigation across all 8 modules, Reports Low Stock, audit logs & security settings, logout cache clearing, self-registration with org code + admin approval + login, zero 5xx responses).
+- [x] Security regression suite green; full security audit & remediation pass done.
+      Verified: `bun run test:unit` (49/49 across 7 files) and `bun run test:integration` (125/125 across 26 files, including `auth`, `auth-routes`, `auth-audit`, `rbac`, `rbac-http`, `goods-receipt-http` SEC-12/13, `concurrency`, `data-integrity-invariants`, and `security-remediation-runtime`). Full 28-finding security remediation & verification audit documented in `docs/security/SECURITY_REGRESSION_MATRIX.md` and `docs/security/SECURITY_REMEDIATION_REPORT.md` (0 findings on re-audit).
 - [x] Docker production build runs; deploy-from-scratch on clean VPS/container rehearsed.
       Verified: `infra/docker/Dockerfile.api` (`stockflow-api:p7` + `docker compose up -d --build api`) and `infra/docker/Dockerfile.web` (`stockflow-web:p7` with `infra/docker/nginx.conf`) built cleanly.
 - [x] Migrations apply from empty DB; backup/restore procedure tested.
@@ -147,4 +147,4 @@ features until it passes (proposal §11).
       Verified: `README.md` updated with stack, quickstart, Docker Compose, verification commands, backup/restore procedure, and doc index (`docs/`).
 - [x] No open P0/P1 defects.
       Verified: E2E caught missing `x-active-organization` propagation and `goods_receipts.created_at` sort bug — both fixed and re-verified.
-- **Evidence:** `bun run typecheck` (exit 0), `bun run lint` (exit 0), `bun run build` (exit 0), `bun run test:unit` (19/19), `bun run test:integration` (109/109), `bunx playwright test` (1/1), Docker image builds + DB migration/restore/EXPLAIN outputs.
+- **Evidence:** `bun run typecheck` (exit 0), `bun run lint` (exit 0), `bun run build` (exit 0), `bun run test:unit` (49/49), `bun run test:integration` (125/125), `bunx playwright test --workers=1` (4/4), GitHub Actions CI (`verify` + `docker` green), clean DB migration (13/13) + backup/restore drill (`docs/OPERATIONS_RECOVERY_DRILL.md`).

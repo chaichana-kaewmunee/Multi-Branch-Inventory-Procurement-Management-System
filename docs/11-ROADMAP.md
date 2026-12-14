@@ -1,6 +1,6 @@
-# STOCKFLOW — Development Roadmap
+﻿# STOCKFLOW — Development Roadmap
 
-**Status:** Draft v0.1 — Phase 0
+**Status:** v1.0.0 — Implemented (Baseline Spec)
 Solo developer · estimate **12–16 weeks** (planning estimate, not a promise)
 
 ---

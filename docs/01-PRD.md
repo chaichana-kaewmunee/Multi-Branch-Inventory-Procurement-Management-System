@@ -1,6 +1,6 @@
-# STOCKFLOW — Product Requirements Document (PRD)
+﻿# STOCKFLOW — Product Requirements Document (PRD)
 
-**Status:** Draft v0.1 — Phase 0
+**Status:** v1.0.0 — Implemented (Baseline Spec)
 **Reviewers:** Project Owner
 
 ---

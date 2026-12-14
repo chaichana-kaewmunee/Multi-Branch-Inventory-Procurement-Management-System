@@ -1,0 +1,190 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { closeDb, getDb, schema, seedRbac } from '@stockflow/database';
+import { postStockMovement } from '../../src/inventory/stock.js';
+import { TransferService } from '../../src/inventory/transfer.js';
+import { StockReconciliationService } from '../../src/inventory/reconciliation.js';
+import {
+  createPurchaseOrder,
+  transitionPurchaseOrder,
+} from '../../src/procurement/purchase-order-service.js';
+import {
+  createGoodsReceipt,
+  postGoodsReceipt,
+} from '../../src/procurement/goods-receipt-service.js';
+
+const db = getDb();
+const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+let orgId: string;
+let whSource: string;
+let whDest: string;
+let unitId: string;
+let supplierId: string;
+let creatorId: string;
+let approverId: string;
+
+beforeAll(async () => {
+  await seedRbac(db);
+  const [org] = await db
+    .insert(schema.organizations)
+    .values({ name: `Integrity ${run}`, slug: `integrity-${run}` })
+    .returning({ id: schema.organizations.id });
+  orgId = org!.id;
+
+  const [br] = await db
+    .insert(schema.branches)
+    .values({ organizationId: orgId, name: 'Main', code: `IN${run}` })
+    .returning({ id: schema.branches.id });
+
+  const [ws] = await db
+    .insert(schema.warehouses)
+    .values({ organizationId: orgId, branchId: br!.id, code: `INS${run}`, name: 'Source' })
+    .returning({ id: schema.warehouses.id });
+  const [wd] = await db
+    .insert(schema.warehouses)
+    .values({ organizationId: orgId, branchId: br!.id, code: `IND${run}`, name: 'Dest' })
+    .returning({ id: schema.warehouses.id });
+  whSource = ws!.id;
+  whDest = wd!.id;
+
+  const [u] = await db
+    .insert(schema.productUnits)
+    .values({ organizationId: orgId, name: `pcs-in-${run}`, dimension: 'unit' })
+    .returning({ id: schema.productUnits.id });
+  unitId = u!.id;
+
+  const [sup] = await db
+    .insert(schema.suppliers)
+    .values({ organizationId: orgId, name: `Sup In ${run}`, isActive: true })
+    .returning({ id: schema.suppliers.id });
+  supplierId = sup!.id;
+
+  const [u1] = await db
+    .insert(schema.users)
+    .values({ email: `in-c1-${run}@test.local`, passwordHash: 'x', displayName: 'Creator' })
+    .returning({ id: schema.users.id });
+  creatorId = u1!.id;
+
+  const [u2] = await db
+    .insert(schema.users)
+    .values({ email: `in-c2-${run}@test.local`, passwordHash: 'x', displayName: 'Approver' })
+    .returning({ id: schema.users.id });
+  approverId = u2!.id;
+});
+
+afterAll(async () => {
+  await closeDb();
+});
+
+describe('Data Integrity & Concurrency Invariants', () => {
+  it('5x concurrent transfer dispatch + 5x concurrent receive conserve stock and reconcile with 0 mismatches', async () => {
+    const [prod] = await db
+      .insert(schema.products)
+      .values({ organizationId: orgId, sku: `INV-TRF-${run}`, name: 'Prod Trf', unitId })
+      .returning({ id: schema.products.id });
+    const productId = prod!.id;
+
+    await postStockMovement({
+      organizationId: orgId,
+      warehouseId: whSource,
+      productId,
+      delta: '10',
+      movementType: 'receive',
+      referenceType: 'test_seed',
+      referenceId: crypto.randomUUID(),
+      createdBy: creatorId,
+    });
+
+    const transfer = await TransferService.create(orgId, creatorId, {
+      sourceWarehouseId: whSource,
+      destinationWarehouseId: whDest,
+      items: [{ productId, quantity: '4', unitId }],
+    });
+
+    // 5 parallel dispatches -> exactly 1 succeeds
+    const dispatchResults = await Promise.allSettled(
+      Array.from({ length: 5 }, () => TransferService.dispatch(transfer.id, creatorId, orgId)),
+    );
+    expect(dispatchResults.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(dispatchResults.filter((r) => r.status === 'rejected')).toHaveLength(4);
+
+    // 5 parallel receives -> exactly 1 succeeds
+    const receiveResults = await Promise.allSettled(
+      Array.from({ length: 5 }, () => TransferService.receive(transfer.id, approverId, orgId)),
+    );
+    expect(receiveResults.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(receiveResults.filter((r) => r.status === 'rejected')).toHaveLength(4);
+
+    const [srcBal] = await db
+      .select({ quantity: schema.stockBalances.quantity })
+      .from(schema.stockBalances)
+      .where(and(eq(schema.stockBalances.warehouseId, whSource), eq(schema.stockBalances.productId, productId)));
+    const [dstBal] = await db
+      .select({ quantity: schema.stockBalances.quantity })
+      .from(schema.stockBalances)
+      .where(and(eq(schema.stockBalances.warehouseId, whDest), eq(schema.stockBalances.productId, productId)));
+
+    expect(Number(srcBal?.quantity)).toBe(6);
+    expect(Number(dstBal?.quantity)).toBe(4);
+    expect(Number(srcBal?.quantity) + Number(dstBal?.quantity)).toBe(10);
+
+    const recon = new StockReconciliationService(db);
+    const rows = await recon.reconcile(orgId);
+    expect(rows.every((r) => r.isCorrect)).toBe(true);
+  });
+
+  it('5x concurrent GRN posts on the same recorded GRN credit stock exactly once and reconcile with 0 mismatches', async () => {
+    const [prod] = await db
+      .insert(schema.products)
+      .values({ organizationId: orgId, sku: `INV-GRN-${run}`, name: 'Prod GRN', unitId })
+      .returning({ id: schema.products.id });
+    const productId = prod!.id;
+
+    const po = await createPurchaseOrder(orgId, creatorId, {
+      supplierId,
+      warehouseId: whSource,
+      expectedDate: '2030-01-20',
+      items: [{ productId, orderedQuantity: 10, unitCost: 25 }],
+    });
+    expect(po.ok).toBe(true);
+    if (!po.ok) return;
+
+    const sub = await transitionPurchaseOrder(orgId, creatorId, po.value.id, 'submit');
+    expect(sub.ok).toBe(true);
+    const app = await transitionPurchaseOrder(orgId, approverId, po.value.id, 'approve');
+    expect(app.ok).toBe(true);
+
+    const [poi] = await db
+      .select()
+      .from(schema.purchaseOrderItems)
+      .where(eq(schema.purchaseOrderItems.purchaseOrderId, po.value.id));
+    expect(poi).toBeDefined();
+
+    const grn = await createGoodsReceipt(orgId, creatorId, {
+      poId: po.value.id,
+      warehouseId: whSource,
+      receivedDate: '2026-12-14',
+      items: [{ poItemId: poi!.id, receivedQuantity: '5', damagedQuantity: '0' }],
+    });
+    expect(grn.ok).toBe(true);
+    if (!grn.ok) return;
+
+    // 5 parallel post calls on the same GRN (without idempotency key) -> exactly 1 succeeds
+    const postResults = await Promise.all(
+      Array.from({ length: 5 }, () => postGoodsReceipt(orgId, approverId, grn.value.grn.id)),
+    );
+    expect(postResults.filter((r) => r.ok)).toHaveLength(1);
+    expect(postResults.filter((r) => !r.ok)).toHaveLength(4);
+
+    const [bal] = await db
+      .select({ quantity: schema.stockBalances.quantity })
+      .from(schema.stockBalances)
+      .where(and(eq(schema.stockBalances.warehouseId, whSource), eq(schema.stockBalances.productId, productId)));
+    expect(Number(bal?.quantity)).toBe(5);
+
+    const recon = new StockReconciliationService(db);
+    const rows = await recon.reconcile(orgId);
+    expect(rows.every((r) => r.isCorrect)).toBe(true);
+  });
+});

@@ -1,6 +1,6 @@
-# STOCKFLOW — Project File Structure
+﻿# STOCKFLOW — Project File Structure
 
-**Status:** Draft v0.1 — Phase 0
+**Status:** v1.0.0 — Implemented (Baseline Spec)
 Target layout (Bun workspaces monorepo). Folders are created per phase need —
 no empty scaffolding (proposal §8: avoid overengineering).
 

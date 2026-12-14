@@ -1,6 +1,6 @@
-# STOCKFLOW — API Specification
+﻿# STOCKFLOW — API Specification
 
-**Status:** Draft v0.1 — Phase 0
+**Status:** v1.0.0 — Implemented (Baseline Spec)
 **Base URL:** `/api/v1` · **Format:** JSON · **Auth:** session cookie
 **Validation:** Elysia TypeBox schemas at the boundary; OpenAPI generated.
 

@@ -1,6 +1,6 @@
 # STOCKFLOW — Multi-Branch Inventory & Procurement Management System
 
-**Release: `v1.0.0` (Production-Ready)**
+**Release: `v1.0.0`** — *Source of Truth for current implementation status & verification counts.*
 
 Full-stack multi-tenant (multi-organization, multi-branch) inventory and procurement platform with a strict append-only stock ledger, row-locked concurrency control, RBAC + branch-scope isolation, account approval workflow with email notifications, audit trail, Light/Dark enterprise UI, Print/PDF document sheets, and CSV exports.
 
@@ -25,7 +25,7 @@ Full-stack multi-tenant (multi-organization, multi-branch) inventory and procure
 | Frontend   | React + TypeScript + Vite, TanStack Query, Zustand, Tailwind |
 | Backend    | Bun + Elysia + TypeScript                                    |
 | Database   | PostgreSQL 17 + Drizzle ORM                                  |
-| Testing    | Vitest (19 unit · 116 integration) · Playwright E2E (2)      |
+| Testing    | Vitest (49 unit · 125 integration) · Playwright E2E (4)      |
 | Infra & CI | Docker Compose (`db`, `api`, `web` Nginx), Caddy HTTPS, GitHub Actions |
 
 ## Quickstart (Production Docker Stack)
@@ -61,14 +61,16 @@ For production VPS deployment with automatic HTTPS (`infra/docker/Caddyfile`) an
 bun run --cwd apps/api typecheck
 bun run --cwd apps/web typecheck
 bun run --cwd apps/web lint
-bun run test:unit           # 19/19 passed
-bun run test:integration    # 116/116 passed (requires PostgreSQL)
+bun run test:unit           # 49/49 passed
+bun run test:integration    # 125/125 passed (requires PostgreSQL 17)
 bun run --cwd apps/web build
-bunx playwright test --workers=1  # 2/2 passed (requires running stack)
+bunx playwright test --workers=1  # 4/4 passed (requires running stack)
 bun audit                   # 0 Critical / 0 High
 ```
 
 ## Architecture & Documentation (`docs/`)
+
+> **Source of Truth:** `README.md`, [Phase Gates](docs/12-PHASE-GATES.md), and [Security Regression Matrix](docs/security/SECURITY_REGRESSION_MATRIX.md) reflect the live verified state of the codebase. Documents `01`–`13` serve as the baseline architecture and design specifications.
 
 | # | Document | Content |
 |---|----------|---------|
@@ -87,3 +89,6 @@ bun audit                   # 0 Critical / 0 High
 | 11 | [Roadmap](docs/11-ROADMAP.md) | phases 0–7, sequencing principles |
 | 12 | [Phase Gates](docs/12-PHASE-GATES.md) | binary acceptance criteria & evidence |
 | 13 | [File Structure](docs/13-FILE-STRUCTURE.md) | monorepo layout, conventions |
+| SEC | [Security Regression Matrix](docs/security/SECURITY_REGRESSION_MATRIX.md) | 28/28 audit findings, fixes & evidence |
+| SEC | [Security Remediation Report](docs/security/SECURITY_REMEDIATION_REPORT.md) | remediation summary & verification audit |
+| OPS | [Operations & Recovery Drill](docs/OPERATIONS_RECOVERY_DRILL.md) | clean DB migration & backup/restore drill evidence |

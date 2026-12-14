@@ -1,6 +1,6 @@
-# STOCKFLOW — Testing Strategy
+﻿# STOCKFLOW — Testing Strategy
 
-**Status:** Draft v0.1 — Phase 0
+**Status:** v1.0.0 — Implemented (Baseline Spec)
 Tools: **Vitest** (unit) · **Bun test or Vitest** (integration) · **Playwright** (E2E)
 
 ---

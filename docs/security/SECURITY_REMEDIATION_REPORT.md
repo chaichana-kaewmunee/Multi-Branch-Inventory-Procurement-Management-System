@@ -1,4 +1,4 @@
-# StockFlow Security Remediation Report
+﻿# StockFlow Security Remediation Report
 
 ## 1. Executive Summary
 
@@ -23,7 +23,7 @@ All 28 findings from the security audit (`FINAL-REPORT.md`, commit `7094968a400d
 
 ## 3. Remaining Risks & Operator Notes
 
-1. **Integration & E2E verification:** Run `bun run db:migrate`, `bun run test:integration`, and `bunx playwright test` against a live PostgreSQL 16 instance to verify DB-backed paths and update any existing integration/E2E tests that previously called `POST /api/v1/auth/register` without `organizationId`/`organizationSlug` or expected `201` with `userId`.
+1. **Integration & E2E verification:** Run `bun run db:migrate`, `bun run test:integration`, and `bunx playwright test` against a live PostgreSQL 17 instance to verify DB-backed paths and update any existing integration/E2E tests that previously called `POST /api/v1/auth/register` without `organizationId`/`organizationSlug` or expected `201` with `userId`.
 2. **UI Registration Form:** `apps/web/src/pages/RegisterPage.tsx` should include an Organization Slug/Code field (or invite link query param) matching the new `organizationSlug` requirement on `POST /api/v1/auth/register`.
 3. **Audit Re-Run:** Re-running the full multi-agent security audit into a separate output directory is recommended after live integration/E2E verification and before merging to `main`.
 4. **Git State:** No commits or pushes were made; existing uncommitted changes (`THREAT-MODEL.md`, `0013_pending_user_org_binding.sql`, `_journal.json`) were preserved.
