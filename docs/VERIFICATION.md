@@ -12,13 +12,13 @@ This document is the source of truth for current test counts and verification pr
 | API/Web production build | Passed | Local working-tree run |
 | Clean migration | 15/15 journaled migrations applied | New disposable PostgreSQL 17 database; database removed after verification |
 | Dependency audit | Passed | `bun audit --audit-level=high`; 335 packages checked; no vulnerabilities found |
-| GitHub Actions CI | Passed on baseline commit only | Run `49523594064`; commit `e918ac15fbd4ab34280a2c249159a2c343d1c8e5`; does not include current uncommitted changes |
+| GitHub Actions CI | Passed | Run [49670301491](https://github.com/chaichana-kaewmunee/Multi-Branch-Inventory-Procurement-Management-System/actions/runs/49670301491) on commit `41a4ae7fe22319926b8924384112eece64229c1c` |
 
 ## Provenance
 
-- Baseline commit: `e918ac15fbd4ab34280a2c249159a2c343d1c8e5`; verification above was run against uncommitted changes after this commit.
+- Baseline commit: `e918ac15fbd4ab34280a2c249159a2c343d1c8e5`; local verification was run on the tree committed as `41a4ae7fe22319926b8924384112eece64229c1c`.
 - GitHub Actions workflow: `.github/workflows/ci.yml`
-- GitHub Actions run ID: `49523594064` on the baseline commit above; current working-tree changes have not been pushed to CI.
+- GitHub Actions run ID: `49670301491` on commit `41a4ae7fe22319926b8924384112eece64229c1c`.
 - Verification date: 2026-12-16
 
 ## Update Rules
