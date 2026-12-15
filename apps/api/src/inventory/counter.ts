@@ -4,8 +4,8 @@ import type { Tx } from '@stockflow/database';
 
 export class CounterService {
   /**
-   * Increments a document counter in a thread-safe manner.
-   * Uses SELECT FOR UPDATE to prevent race conditions.
+   * Atomically increments a document counter using an insert/upsert.
+   * The conflict update keeps counter allocation safe across concurrent transactions.
    */
   static async increment(
     tx: Tx,

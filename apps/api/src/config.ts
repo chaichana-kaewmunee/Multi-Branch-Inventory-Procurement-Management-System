@@ -14,6 +14,10 @@ export type ApiConfig = {
 };
 
 const PLACEHOLDER_SECRETS = new Set(['change-me-to-a-long-random-string']);
+const PLACEHOLDER_DATABASE_MARKERS = [
+  'change-me-db-password',
+  'change-me-api-user-password',
+];
 const MIN_SESSION_SECRET_LENGTH = 32;
 
 function requireValue(source: Record<string, string | undefined>, name: string): string {
@@ -35,6 +39,9 @@ function optionalValue(
 
 export function parseConfig(source: Record<string, string | undefined>): ApiConfig {
   const databaseUrl = requireValue(source, 'DATABASE_URL');
+  if (PLACEHOLDER_DATABASE_MARKERS.some((marker) => databaseUrl.includes(marker))) {
+    throw new Error('DATABASE_URL contains an example or development placeholder; set a real database credential');
+  }
 
   const rawPort = optionalValue(source, 'PORT', '3000');
   const port = Number(rawPort);
@@ -60,16 +67,29 @@ export function parseConfig(source: Record<string, string | undefined>): ApiConf
         .filter(Boolean)
     : [];
 
+  const nodeEnv = optionalValue(source, 'NODE_ENV', 'production');
   const rawCorsOrigin = optionalValue(source, 'CORS_ORIGIN', 'http://localhost:5173');
   const corsOrigins = rawCorsOrigin
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+  if (
+    nodeEnv === 'production' &&
+    corsOrigins.some((origin) => origin === '*' || !/^https:\/\//.test(origin))
+  ) {
+    throw new Error('CORS_ORIGIN must contain explicit HTTPS origins in production');
+  }
+  if (
+    nodeEnv === 'production' &&
+    (trustedProxies.includes('0.0.0.0/0') || trustedProxies.includes('::/0'))
+  ) {
+    throw new Error('TRUSTED_PROXIES must not trust unrestricted proxy CIDRs in production');
+  }
 
   return {
     databaseUrl,
     port,
-    nodeEnv: optionalValue(source, 'NODE_ENV', 'production'),
+    nodeEnv,
     sessionSecret,
     corsOrigins,
     trustedProxies,

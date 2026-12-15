@@ -3,6 +3,7 @@ import { getDb, schema } from '@stockflow/database';
 import { CounterService } from '../inventory/counter.js';
 import { auditService } from '../inventory/audit.js';
 import { InactiveProductError, InactiveWarehouseError, postStockMovement } from '../inventory/stock.js';
+import { milliUnitsToDecimal, parseMilliUnits } from '../inventory/quantity.js';
 import type { Result } from '../catalog/service.js';
 import { fail, ok } from '../catalog/service.js';
 
@@ -72,8 +73,14 @@ export async function createGoodsReceipt(
       if (!NON_NEG_DECIMAL.test(item.receivedQuantity) || !NON_NEG_DECIMAL.test(item.damagedQuantity)) {
         return fail(400, 'VALIDATION_ERROR', 'Quantities must be non-negative decimals with up to 3 decimal places');
       }
-      const recvMilli = Math.round(Number(item.receivedQuantity) * 1000);
-      const dmgMilli = Math.round(Number(item.damagedQuantity) * 1000);
+      let recvMilli: bigint;
+      let dmgMilli: bigint;
+      try {
+        recvMilli = parseMilliUnits(item.receivedQuantity);
+        dmgMilli = parseMilliUnits(item.damagedQuantity);
+      } catch {
+        return fail(400, 'VALIDATION_ERROR', 'Quantities must be non-negative decimals with up to 3 decimal places');
+      }
       if (recvMilli + dmgMilli <= 0) {
         return fail(400, 'VALIDATION_ERROR', 'Quantities must be non-negative and total received must be positive');
       }
@@ -81,8 +88,8 @@ export async function createGoodsReceipt(
         organizationId: orgId,
         purchaseOrderItemId: poi.id,
         productId: poi.productId,
-        totalQuantity: ((recvMilli + dmgMilli) / 1000).toString(),
-        damagedQuantity: item.damagedQuantity,
+        totalQuantity: milliUnitsToDecimal(recvMilli + dmgMilli),
+        damagedQuantity: milliUnitsToDecimal(dmgMilli),
       });
     }
 
@@ -175,36 +182,36 @@ export async function postGoodsReceipt(
       .orderBy(schema.purchaseOrderItems.id)
       .for('update');
 
-    const totalsByPoi = new Map<string, number>();
+    const totalsByPoi = new Map<string, bigint>();
     for (const grItem of grItems) {
       const poi = poItems.find(p => p.id === grItem.purchaseOrderItemId);
       if (!poi) return fail(404, 'NOT_FOUND', 'PO item not found');
-      totalsByPoi.set(poi.id, (totalsByPoi.get(poi.id) ?? 0) + Number(grItem.quantity || '0'));
+      totalsByPoi.set(poi.id, (totalsByPoi.get(poi.id) ?? 0n) + parseMilliUnits(grItem.quantity || '0'));
     }
 
     for (const [poiId, newTotal] of totalsByPoi.entries()) {
       const poi = poItems.find(p => p.id === poiId)!;
-      const currentReceived = Number(poi.receivedQuantity || '0');
-      const ordered = Number(poi.quantity);
+      const currentReceived = parseMilliUnits(poi.receivedQuantity || '0');
+      const ordered = parseMilliUnits(poi.quantity);
 
       if (currentReceived + newTotal > ordered) {
-        return fail(409, 'OVER_RECEIVE_REJECTED', `Over-receipt for product ${poi.productId}: ${currentReceived + newTotal} > ${ordered}`);
+        return fail(409, 'OVER_RECEIVE_REJECTED', `Over-receipt for product ${poi.productId}: ${milliUnitsToDecimal(currentReceived + newTotal)} > ${milliUnitsToDecimal(ordered)}`);
       }
     }
 
     // 4. Process stock (good/sellable quantity only; damaged goods are excluded from on-hand stock) and update PO items
     for (const grItem of grItems) {
       const poi = poItems.find(p => p.id === grItem.purchaseOrderItemId)!;
-      const totalMilli = Math.round(Number(grItem.quantity || '0') * 1000);
-      const dmgMilli = Math.round(Number(grItem.damagedQuantity || '0') * 1000);
+      const totalMilli = parseMilliUnits(grItem.quantity || '0');
+      const dmgMilli = parseMilliUnits(grItem.damagedQuantity || '0');
       const goodMilli = totalMilli - dmgMilli;
 
-      if (goodMilli > 0) {
+      if (goodMilli > 0n) {
         await postStockMovement({
           organizationId: orgId,
           warehouseId: grn.warehouseId,
           productId: poi.productId,
-          delta: (goodMilli / 1000).toString(),
+          delta: milliUnitsToDecimal(goodMilli),
           movementType: 'receipt',
           referenceType: 'goods_receipt',
           referenceId: grn.id,
@@ -214,9 +221,9 @@ export async function postGoodsReceipt(
     }
 
     for (const [poiId, sumTotal] of totalsByPoi.entries()) {
-      if (sumTotal > 0) {
+      if (sumTotal > 0n) {
         await tx.update(schema.purchaseOrderItems)
-          .set({ receivedQuantity: sql`CAST(COALESCE(${schema.purchaseOrderItems.receivedQuantity}, '0') AS NUMERIC) + ${sumTotal}` })
+          .set({ receivedQuantity: sql`CAST(COALESCE(${schema.purchaseOrderItems.receivedQuantity}, '0') AS NUMERIC) + ${milliUnitsToDecimal(sumTotal)}::numeric` })
           .where(eq(schema.purchaseOrderItems.id, poiId));
       }
     }
@@ -225,8 +232,8 @@ export async function postGoodsReceipt(
     const allPoi = await tx.query.purchaseOrderItems.findMany({
       where: and(eq(schema.purchaseOrderItems.purchaseOrderId, po.id), eq(schema.purchaseOrderItems.organizationId, orgId)),
     });
-    const fullyReceived = allPoi.every(p => Number(p.receivedQuantity || '0') >= Number(p.quantity));
-    const hasReceived = allPoi.some(p => Number(p.receivedQuantity || '0') > 0);
+    const fullyReceived = allPoi.every(p => parseMilliUnits(p.receivedQuantity || '0') >= parseMilliUnits(p.quantity));
+    const hasReceived = allPoi.some(p => parseMilliUnits(p.receivedQuantity || '0') > 0n);
     
     const newPoStatus = fullyReceived ? 'fully_received' : (hasReceived ? 'partially_received' : 'approved');
     await tx.update(schema.purchaseOrders)

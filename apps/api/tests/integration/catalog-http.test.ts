@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Elysia } from 'elysia';
-import { and, eq } from 'drizzle-orm';
+import { asc, and, eq } from 'drizzle-orm';
 import { closeDb, getDb, schema, seedRbac } from '@stockflow/database';
 import { createSession } from '../../src/auth/service.js';
 import { catalogRoutes } from '../../src/routes/catalog.js';
@@ -79,7 +79,8 @@ async function auditFor(entityId: string) {
   return db
     .select({ action: schema.auditLogs.action, userId: schema.auditLogs.userId })
     .from(schema.auditLogs)
-    .where(and(eq(schema.auditLogs.entityId, entityId), eq(schema.auditLogs.organizationId, orgA)));
+    .where(and(eq(schema.auditLogs.entityId, entityId), eq(schema.auditLogs.organizationId, orgA)))
+    .orderBy(asc(schema.auditLogs.createdAt));
 }
 
 const json = async (res: Response) => (await res.json()) as {

@@ -68,11 +68,10 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
         return { success: false, error: { code: e.code, message: e.message } };
       }
       if (e instanceof InsufficientStockError) {
-        set.status = 400;
+        set.status = 409;
         return { success: false, error: { code: 'INSUFFICIENT_STOCK', message: e.message } };
       }
-      set.status = 400;
-      return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };
+      throw e;
     }
   }, {
     body: t.Object({
@@ -110,11 +109,10 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
         return { success: false, error: { code: e.code, message: e.message } };
       }
       if (e instanceof InsufficientStockError) {
-        set.status = 400;
+        set.status = 409;
         return { success: false, error: { code: 'INSUFFICIENT_STOCK', message: e.message } };
       }
-      set.status = 400;
-      return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };
+      throw e;
     }
   })
   .post('/:id/receive', async ({ params, session, set }) => {
@@ -150,11 +148,10 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
         return { success: false, error: { code: e.code, message: e.message } };
       }
       if (e instanceof InsufficientStockError) {
-        set.status = 400;
+        set.status = 409;
         return { success: false, error: { code: 'INSUFFICIENT_STOCK', message: e.message } };
       }
-      set.status = 400;
-      return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };
+      throw e;
     }
   })
   .post('/:id/cancel', async ({ params, session, set }) => {
@@ -182,11 +179,10 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
         return { success: false, error: { code: e.code, message: e.message } };
       }
       if (e instanceof InsufficientStockError) {
-        set.status = 400;
+        set.status = 409;
         return { success: false, error: { code: 'INSUFFICIENT_STOCK', message: e.message } };
       }
-      set.status = 400;
-      return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid transfer request' } };
+      throw e;
     }
   })
   .get('/', async ({ session, set }) => {

@@ -17,10 +17,15 @@ import { userApprovalRoutes } from './routes/users.js';
 import { AuthError } from './auth/service.js';
 
 const SAFE_REQUEST_ID = /^[a-zA-Z0-9._-]{8,64}$/;
+const requestIds = new WeakMap<Request, string>();
 
 function resolveRequestId(request: Request): string {
+  const existing = requestIds.get(request);
+  if (existing) return existing;
   const incoming = request.headers.get('x-request-id')?.trim();
-  return incoming && SAFE_REQUEST_ID.test(incoming) ? incoming : crypto.randomUUID();
+  const requestId = incoming && SAFE_REQUEST_ID.test(incoming) ? incoming : crypto.randomUUID();
+  requestIds.set(request, requestId);
+  return requestId;
 }
 
 function observability() {

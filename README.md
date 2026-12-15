@@ -57,7 +57,7 @@ flowchart LR
 | Frontend   | React + TypeScript + Vite, TanStack Query, Zustand, Tailwind |
 | Backend    | Bun + Elysia + TypeScript                                    |
 | Database   | PostgreSQL 17 + Drizzle ORM                                  |
-| Testing    | Vitest (49 unit · 125 integration) · Playwright E2E (6)      |
+| Testing    | Vitest (49 unit · 125 integration) · Playwright E2E (6) — see [Verification](docs/VERIFICATION.md) |
 | Infra & CI | Docker Compose (`db`, `api`, `web` Nginx), Caddy HTTPS, GitHub Actions |
 
 ## Quickstart (Production Docker Stack)
@@ -99,6 +99,11 @@ bun run --cwd apps/web build
 bunx playwright test --workers=1  # 6/6 passed (requires running stack)
 bun audit                   # 0 Critical / 0 High
 ```
+
+## Verification Evidence
+
+Current verification counts and run provenance are maintained in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+Historical reports remain in [Phase Gates](docs/12-PHASE-GATES.md) and [Security Remediation Report](docs/security/SECURITY_REMEDIATION_REPORT.md); they must not be interpreted as the current CI status.
 
 ## Architecture & Documentation (`docs/`)
 

@@ -5,13 +5,14 @@ const SECRET = 'x'.repeat(32);
 const valid = {
   DATABASE_URL: 'postgresql://stockflow:stockflow@localhost:15432/stockflow',
   SESSION_SECRET: SECRET,
+  NODE_ENV: 'development',
 };
 
 describe('parseConfig (fail closed)', () => {
   it('accepts a complete config and applies defaults', () => {
     const cfg = parseConfig(valid);
     expect(cfg.port).toBe(3000);
-    expect(cfg.nodeEnv).toBe('production');
+    expect(cfg.nodeEnv).toBe('development');
     expect(cfg.corsOrigins).toEqual(['http://localhost:5173']);
     expect(cfg.sessionSecret).toBe(SECRET);
   });
@@ -35,6 +36,29 @@ describe('parseConfig (fail closed)', () => {
     expect(() =>
       parseConfig({ ...valid, SESSION_SECRET: 'change-me-to-a-long-random-string' }),
     ).toThrow('still the example placeholder');
+  });
+
+  it('rejects example database credentials', () => {
+    expect(() =>
+      parseConfig({ ...valid, DATABASE_URL: 'postgresql://stockflow:change-me-db-password@localhost/stockflow' }),
+    ).toThrow('example or development placeholder');
+  });
+
+  it('rejects unrestricted trusted proxies in production', () => {
+    expect(() =>
+      parseConfig({
+        ...valid,
+        NODE_ENV: 'production',
+        CORS_ORIGIN: 'https://stockflow.example.com',
+        TRUSTED_PROXIES: '0.0.0.0/0',
+      }),
+    ).toThrow('must not trust unrestricted');
+  });
+
+  it('rejects wildcard CORS origins in production', () => {
+    expect(() =>
+      parseConfig({ ...valid, NODE_ENV: 'production', CORS_ORIGIN: '*' }),
+    ).toThrow('explicit HTTPS origins');
   });
 
   it('rejects a secret shorter than 32 characters', () => {

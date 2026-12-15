@@ -204,14 +204,14 @@ describe('Stock Transfer HTTP', () => {
     expect(types).toEqual(['transfer_in', 'transfer_out']);
   });
 
-  it('dispatch with insufficient source stock fails with 400, stays draft, stock unchanged', async () => {
+  it('dispatch with insufficient source stock fails with 409, stays draft, stock unchanged', async () => {
     const s = await userWithRole('mgr-short', 'manager');
     const productId = await makeProduct('short');
     await seedStock(whSource, productId, '2');
     const transferId = await createDraft(s, productId, '5');
 
     const res = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA);
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect((await json(res)).error?.message).toMatch(/Insufficient stock/);
 
     const [row] = await db

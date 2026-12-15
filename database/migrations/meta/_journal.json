@@ -92,6 +92,13 @@
       "when": 1797700000000,
       "tag": "0013_pending_user_org_binding",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0014_stock_movements_immutability_trigger",
+      "breakpoints": true
     }
   ]
 }

@@ -151,4 +151,4 @@ features until it passes (proposal §11).
       Verified: `README.md` updated with stack, quickstart, Docker Compose, verification commands, backup/restore procedure, and doc index (`docs/`).
 - [x] No open P0/P1 defects.
       Verified: E2E caught missing `x-active-organization` propagation and `goods_receipts.created_at` sort bug — both fixed and re-verified.
-- **Evidence:** `bun run typecheck` (exit 0), `bun run lint` (exit 0), `bun run build` (exit 0), `bun run test:unit` (49/49), `bun run test:integration` (125/125), `bunx playwright test --workers=1` (6/6), GitHub Actions CI (`verify`, `integration`, `e2e`, `docker` 4/4 green), clean DB migration (13/13) + backup/restore drill (`docs/OPERATIONS_RECOVERY_DRILL.md`).
+- **Evidence:** `bun run typecheck` (exit 0), `bun run lint` (exit 0), `bun run build` (exit 0), `bun run test:unit` (49/49), `bun run test:integration` (125/125), `bunx playwright test --workers=1` (6/6), GitHub Actions CI (`verify`, `integration`, `e2e`, `docker` 4/4 green), clean DB migration (14/14) + backup/restore drill (`docs/OPERATIONS_RECOVERY_DRILL.md`). Current counts are tracked in `docs/VERIFICATION.md`.

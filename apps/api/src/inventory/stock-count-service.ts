@@ -3,6 +3,7 @@ import { getDb, schema } from '@stockflow/database';
 import { auditService } from './audit.js';
 import { CounterService } from './counter.js';
 import { fail, ok, type Result } from '../catalog/service.js';
+import { milliUnitsToDecimal, parseMilliUnits } from './quantity.js';
 
 export type StockCountRow = typeof schema.stockCounts.$inferSelect;
 export type StockCountItemRow = typeof schema.stockCountItems.$inferSelect;
@@ -154,7 +155,7 @@ export async function recordStockCountItems(
         .limit(1);
       if (!prod) return fail(404, 'NOT_FOUND', `Product ${item.productId} not found`);
       if (prod.status !== 'active') return fail(409, 'CONFLICT', `Product ${item.productId} is inactive`);
-      validatedItems.push({ productId: item.productId, formatted: Number(rawQty).toFixed(3) });
+      validatedItems.push({ productId: item.productId, formatted: milliUnitsToDecimal(parseMilliUnits(rawQty)) });
     }
 
     for (const { productId, formatted } of validatedItems) {
@@ -246,9 +247,9 @@ export async function submitStockCount(
         ))
         .limit(1);
 
-      const expected = Number(bal?.quantity ?? '0');
-      const counted = Number(item.countedQuantity);
-      const variance = (counted - expected).toFixed(3);
+      const expected = parseMilliUnits(bal?.quantity ?? '0');
+      const counted = parseMilliUnits(item.countedQuantity);
+      const variance = milliUnitsToDecimal(counted - expected);
 
       await tx
         .update(schema.stockCountItems)
@@ -305,7 +306,11 @@ export async function reconcileStockCount(
       .from(schema.stockCountItems)
       .where(eq(schema.stockCountItems.stockCountId, sc.id));
 
-    const varianceItems = items.filter((i) => Math.abs(Number(i.variance ?? '0')) > 0.0001);
+    const varianceItems = items.filter((i) => {
+      const variance = parseMilliUnits((i.variance ?? '0').replace(/^-/, ''));
+      return i.variance !== null && i.variance !== undefined &&
+        (variance !== 0n || i.variance.startsWith('-'));
+    });
     let adjustmentId: string | null = null;
 
     if (varianceItems.length > 0) {

@@ -45,23 +45,29 @@ async function main() {
     await sql.unsafe(`GRANT CONNECT ON DATABASE "${db.replace(/"/g, '""')}" TO ${ROLE}`);
     await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${ROLE}`);
 
-    // Baseline: CRUD on every app table, but not the migration journal.
-    await sql.unsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${ROLE}`);
-    await sql.unsafe(`REVOKE ALL ON TABLE drizzle_migrations FROM ${ROLE}`);
+    await sql.unsafe(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${ROLE}`);
+    await sql.unsafe(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${ROLE}`);
 
-    // SEC-15 (same as 0005_ledger_lockdown): stock movements are append-only for the API.
-    await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE stock_movements FROM ${ROLE}`);
+    const crudTables = [
+      'organizations', 'users', 'branches', 'memberships', 'sessions', 'roles', 'permissions',
+      'role_permissions', 'membership_roles', 'user_branch_access', 'product_categories',
+      'product_units', 'products', 'suppliers', 'warehouses', 'warehouse_locations',
+      'stock_balances', 'inventory_adjustments', 'inventory_adjustment_items', 'stock_counts',
+      'stock_count_items', 'purchase_orders', 'purchase_order_items', 'goods_receipts',
+      'stock_transfers', 'stock_transfer_items',
+      'document_counters', 'notifications', 'idempotency_keys',
+    ];
+    for (const table of crudTables) {
+      await sql.unsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "${table}" TO ${ROLE}`);
+    }
+
+    // Ledger and audit tables are append-only for the API.
     await sql.unsafe(`GRANT SELECT, INSERT ON TABLE stock_movements TO ${ROLE}`);
-
-    // FR-1202: audit logs are append-only for the API (UPDATE/DELETE revoked).
-    await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE audit_logs FROM ${ROLE}`);
     await sql.unsafe(`GRANT SELECT, INSERT ON TABLE audit_logs TO ${ROLE}`);
+    await sql.unsafe(`GRANT SELECT, INSERT ON TABLE goods_receipt_items TO ${ROLE}`);
+    await sql.unsafe(`GRANT SELECT, INSERT ON TABLE stock_transfer_events TO ${ROLE}`);
 
-    // Procurement & Transfers (0009, 0012): append-only for the API (no UPDATE/DELETE).
-    await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE goods_receipt_items FROM ${ROLE}`);
-    await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE stock_transfer_events FROM ${ROLE}`);
-
-    console.log(`[api-role] grants applied; SEC-15 on stock_movements, FR-1202 on audit_logs, GR lines no DELETE`);
+    console.log(`[api-role] explicit least-privilege grants applied; migration, stock_movement and audit restrictions enforced`);
   } finally {
     await sql.end();
   }

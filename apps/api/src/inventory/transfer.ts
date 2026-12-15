@@ -3,6 +3,7 @@ import { eq, and, inArray } from 'drizzle-orm';
 import { CounterService } from './counter.js';
 import { postStockMovement } from './stock.js';
 import { AuditService } from './audit.js';
+import { parseMilliUnits } from './quantity.js';
 
 export class TransferError extends Error {
   constructor(
@@ -29,8 +30,13 @@ export class TransferService {
       throw new TransferError(400, 'VALIDATION_ERROR', 'Transfer must include at least one item');
     }
     for (const item of data.items) {
-      const qty = Number(item.quantity);
-      if (!Number.isFinite(qty) || qty <= 0) {
+      let milli: bigint;
+      try {
+        milli = parseMilliUnits(item.quantity);
+      } catch {
+        throw new TransferError(400, 'VALIDATION_ERROR', 'Transfer item quantity must be positive');
+      }
+      if (milli <= 0n) {
         throw new TransferError(400, 'VALIDATION_ERROR', 'Transfer item quantity must be positive');
       }
     }
@@ -136,7 +142,8 @@ export class TransferService {
         throw new TransferError(409, 'CONFLICT', 'Destination warehouse is inactive');
       }
 
-      const items = await tx.select().from(schema.stockTransferItems).where(eq(schema.stockTransferItems.stockTransferId, id));
+      const items = (await tx.select().from(schema.stockTransferItems).where(eq(schema.stockTransferItems.stockTransferId, id)))
+        .sort((a, b) => a.productId.localeCompare(b.productId) || a.unitId.localeCompare(b.unitId));
       const docNo = await CounterService.increment(tx, organizationId, 'TRF', new Date().getFullYear());
 
       // 1. Deduct from Source Warehouse
@@ -195,7 +202,8 @@ export class TransferService {
       if (!transfer) throw new TransferError(404, 'NOT_FOUND', 'Transfer not found');
       if (transfer.status !== 'dispatched') throw new TransferError(400, 'INVALID_STATE', 'Only dispatched transfers can be received');
 
-      const items = await tx.select().from(schema.stockTransferItems).where(eq(schema.stockTransferItems.stockTransferId, id));
+      const items = (await tx.select().from(schema.stockTransferItems).where(eq(schema.stockTransferItems.stockTransferId, id)))
+        .sort((a, b) => a.productId.localeCompare(b.productId) || a.unitId.localeCompare(b.unitId));
 
       // 2. Add to Destination Warehouse
       for (const item of items) {
