@@ -16,9 +16,9 @@ This document is the source of truth for current test counts and verification pr
 | Dependency audit | Passed | `bun audit --audit-level=high`; 335 packages checked; no vulnerabilities found |
 | GitHub Actions CI | Passed | Run [49670301491](https://github.com/chaichana-kaewmunee/Multi-Branch-Inventory-Procurement-Management-System/actions/runs/49670301491) on commit `41a4ae7fe22319926b8924384112eece64229c1c` |
 
-## Current Working-Tree Validation
+## Current Verification
 
-These results cover the uncommitted changes based on `6badbe63b015fe201271b87de976d2f375e799fa`. They are local-only; CI has not run on this working tree.
+These results cover commit `8ca64cf4e0e9298e44932493a74bc38e82aa97fe`.
 
 | Evidence | Result | Scope |
 |---|---|---|
@@ -28,6 +28,7 @@ These results cover the uncommitted changes based on `6badbe63b015fe201271b87de9
 | API lint | Passed | `bun run lint:api` |
 | Clean migration | 16/16 applied | New disposable PostgreSQL 17 database; dropped after verification |
 | Existing-data migration | Passed | Migration applied to a disposable clone; all 93 legacy product/unit organization mismatches preserved, while new cross-organization references were rejected |
+| GitHub Actions CI | Passed | Run [49676148043](https://github.com/chaichana-kaewmunee/Multi-Branch-Inventory-Procurement-Management-System/actions/runs/49676148043) on commit `8ca64cf4e0e9298e44932493a74bc38e82aa97fe`; verify, integration, E2E, and Docker jobs all passed |
 | Disposable test databases | Removed | No verification database or dump retained |
 
 ## Previous Full Verification Provenance
