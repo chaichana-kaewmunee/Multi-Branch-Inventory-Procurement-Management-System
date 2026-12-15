@@ -14,8 +14,9 @@ function scopeFilter(col: AnyColumn, scope: WarehouseScope): SQL | undefined {
 }
 
 export function escapeCsvCell(value: unknown): string {
-  const raw = value === null || value === undefined ? '' : String(value);
-  const str = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  let str = value === null || value === undefined ? '' : String(value);
+  // eslint-disable-next-line no-control-regex
+  if (/^[\s\x00-\x1f]*[=+\-@]|^[\t\r\n]/.test(str)) str = `'${str}`;
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -142,6 +143,8 @@ export async function getInventoryValuation(
       sku: schema.products.sku,
       productName: schema.products.name,
       quantity: schema.stockBalances.quantity,
+      unitCost: sql<string>`ROUND(${schema.products.unitCost}, 2)::text`,
+      totalValue: sql<string>`ROUND(${schema.stockBalances.quantity} * ${schema.products.unitCost}, 2)::text`,
     })
     .from(schema.stockBalances)
     .innerJoin(
@@ -160,53 +163,40 @@ export async function getInventoryValuation(
   const [totalRow] = await db
     .select({ count: count() })
     .from(schema.stockBalances)
-    .innerJoin(schema.warehouses, eq(schema.stockBalances.warehouseId, schema.warehouses.id))
+    .innerJoin(
+      schema.warehouses,
+      and(eq(schema.stockBalances.warehouseId, schema.warehouses.id), eq(schema.warehouses.organizationId, orgId)),
+    )
+    .innerJoin(
+      schema.products,
+      and(eq(schema.stockBalances.productId, schema.products.id), eq(schema.products.organizationId, orgId)),
+    )
     .where(and(...where));
 
-  const costRows = await db
+  const [summary] = await db
     .select({
-      productId: schema.purchaseOrderItems.productId,
-      avgCost: sql<string>`COALESCE(AVG(${schema.purchaseOrderItems.unitCost}), 0)`,
+      totalUnits: sql<string>`COALESCE(SUM(${schema.stockBalances.quantity}), 0.000)::text`,
+      totalValue: sql<string>`COALESCE(ROUND(SUM(${schema.stockBalances.quantity} * ${schema.products.unitCost}), 2), 0.00)::text`,
     })
-    .from(schema.purchaseOrderItems)
-    .innerJoin(schema.purchaseOrders, eq(schema.purchaseOrderItems.purchaseOrderId, schema.purchaseOrders.id))
-    .where(
-      and(
-        eq(schema.purchaseOrderItems.organizationId, orgId),
-        inArray(schema.purchaseOrders.status, ['approved', 'partially_received', 'fully_received', 'closed']),
-        scopeFilter(schema.purchaseOrders.warehouseId, scope),
-      ),
+    .from(schema.stockBalances)
+    .innerJoin(
+      schema.warehouses,
+      and(eq(schema.stockBalances.warehouseId, schema.warehouses.id), eq(schema.warehouses.organizationId, orgId)),
     )
-    .groupBy(schema.purchaseOrderItems.productId);
-
-  const costMap = new Map<string, number>();
-  for (const c of costRows) {
-    costMap.set(c.productId, Number(c.avgCost));
-  }
-
-  let totalValue = 0;
-  let totalUnits = 0;
-  const items = rows.map((r) => {
-    const qty = Number(r.quantity);
-    const unitCost = costMap.get(r.productId) ?? 0;
-    const value = qty * unitCost;
-    totalUnits += qty;
-    totalValue += value;
-    return {
-      ...r,
-      unitCost: unitCost.toFixed(2),
-      totalValue: value.toFixed(2),
-    };
-  });
+    .innerJoin(
+      schema.products,
+      and(eq(schema.stockBalances.productId, schema.products.id), eq(schema.products.organizationId, orgId)),
+    )
+    .where(and(...where));
 
   return {
-    items,
+    items: rows,
     total: totalRow?.count ?? 0,
     page,
     limit,
     summary: {
-      totalUnits: totalUnits.toFixed(3),
-      totalValue: totalValue.toFixed(2),
+      totalUnits: summary?.totalUnits ?? '0.000',
+      totalValue: summary?.totalValue ?? '0.00',
     },
   };
 }

@@ -7,6 +7,7 @@ import { postStockMovement } from '../../src/inventory/stock.js';
 import { createPurchaseOrder, transitionPurchaseOrder } from '../../src/procurement/purchase-order-service.js';
 import { reportRoutes } from '../../src/routes/reports.js';
 import { auditRoutes } from '../../src/routes/audit.js';
+import { escapeCsvCell } from '../../src/reports/service.js';
 
 const db = getDb();
 const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -108,7 +109,7 @@ beforeAll(async () => {
 
   const [p1] = await db
     .insert(schema.products)
-    .values({ organizationId: orgA, sku: `RP1-${run}`, name: 'Item One', unitId: unitA })
+    .values({ organizationId: orgA, sku: `RP1-${run}`, name: 'Item One', unitId: unitA, unitCost: '25' })
     .returning({ id: schema.products.id });
   const [p2] = await db
     .insert(schema.products)
@@ -182,6 +183,14 @@ afterAll(async () => {
 });
 
 describe('Reports, CSV export, and Audit HTTP', () => {
+  it.each(['=1+1', '+SUM(A1:A2)', '@SUM(A1:A2)', '\t=1+1', '\r=1+1', '\n=1+1', ' \t=1+1'])(
+    'neutralizes CSV formula prefix %j',
+    (value) => {
+      const escaped = escapeCsvCell(value);
+      expect(escaped.replace(/^"/, '').startsWith("'")).toBe(true);
+    },
+  );
+
   it('auditor can read dashboard and all 6 report endpoints matching seeded data', async () => {
     const sAud = await userWithRole('aud', 'auditor');
 
@@ -195,8 +204,22 @@ describe('Reports, CSV export, and Audit HTTP', () => {
 
     const val = await req('GET', '/api/v1/reports/inventory-valuation', sAud, orgA);
     expect(val.status).toBe(200);
-    const valBody = (await val.json()) as { data: { items: Array<{ sku: string; totalValue: string }>; summary: { totalValue: string } } };
+    const valBody = (await val.json()) as {
+      data: {
+        items: Array<{ sku: string; totalValue: string; unitCost: string }>;
+        summary: { totalValue: string; totalUnits: string };
+      };
+    };
     expect(valBody.data.summary.totalValue).toBe('500.00'); // 20 * 25 + 3 * 0
+    expect(valBody.data.summary.totalUnits).toBe('23.000');
+    expect(valBody.data.items.find((item) => item.sku === `RP1-${run}`)?.unitCost).toBe('25.00');
+
+    const firstPage = await req('GET', '/api/v1/reports/inventory-valuation?page=1&limit=1', sAud, orgA);
+    const firstPageBody = (await firstPage.json()) as {
+      data: { items: unknown[]; summary: { totalValue: string; totalUnits: string } };
+    };
+    expect(firstPageBody.data.items).toHaveLength(1);
+    expect(firstPageBody.data.summary).toEqual({ totalUnits: '23.000', totalValue: '500.00' });
 
     const mov = await req('GET', '/api/v1/reports/stock-movements', sAud, orgA);
     expect(mov.status).toBe(200);

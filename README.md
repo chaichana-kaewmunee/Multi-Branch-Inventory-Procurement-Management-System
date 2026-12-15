@@ -57,7 +57,7 @@ flowchart LR
 | Frontend   | React + TypeScript + Vite, TanStack Query, Zustand, Tailwind |
 | Backend    | Bun + Elysia + TypeScript                                    |
 | Database   | PostgreSQL 17 + Drizzle ORM                                  |
-| Testing    | Vitest (49 unit · 125 integration) · Playwright E2E (6) — see [Verification](docs/VERIFICATION.md) |
+| Testing    | Vitest (unit + integration) · Playwright E2E — see [Verification](docs/VERIFICATION.md) |
 | Infra & CI | Docker Compose (`db`, `api`, `web` Nginx), Caddy HTTPS, GitHub Actions |
 
 ## Quickstart (Production Docker Stack)
@@ -93,10 +93,10 @@ For production VPS deployment with automatic HTTPS (`infra/docker/Caddyfile`) an
 bun run --cwd apps/api typecheck
 bun run --cwd apps/web typecheck
 bun run --cwd apps/web lint
-bun run test:unit           # 49/49 passed
-bun run test:integration    # 125/125 passed (requires PostgreSQL 17)
+bun run test:unit           # current count and result: docs/VERIFICATION.md
+bun run test:integration    # requires PostgreSQL 17; current evidence: docs/VERIFICATION.md
 bun run --cwd apps/web build
-bunx playwright test --workers=1  # 6/6 passed (requires running stack)
+bunx playwright test --workers=1  # requires running stack; current evidence: docs/VERIFICATION.md
 bun audit                   # 0 Critical / 0 High
 ```
 
@@ -107,7 +107,7 @@ Historical reports remain in [Phase Gates](docs/12-PHASE-GATES.md) and [Security
 
 ## Architecture & Documentation (`docs/`)
 
-> **Source of Truth:** `README.md`, [Phase Gates](docs/12-PHASE-GATES.md), and [Security Regression Matrix](docs/security/SECURITY_REGRESSION_MATRIX.md) reflect the live verified state of the codebase. Documents `01`–`13` serve as the baseline architecture and design specifications.
+> **Source of Truth:** [Verification Evidence](docs/VERIFICATION.md) is authoritative for current test counts and provenance; [Security Regression Matrix](docs/security/SECURITY_REGRESSION_MATRIX.md) tracks security remediation. [Phase Gates](docs/12-PHASE-GATES.md) and documents `01`–`13` preserve project and historical gate evidence.
 
 | # | Document | Content |
 |---|----------|---------|

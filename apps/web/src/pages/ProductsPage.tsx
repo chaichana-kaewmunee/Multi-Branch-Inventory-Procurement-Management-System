@@ -10,6 +10,7 @@ interface ProductRow {
   sku: string;
   name: string;
   unitId: string;
+  unitCost: string;
   status: string;
   createdAt: string;
 }
@@ -32,6 +33,7 @@ export function ProductsPage() {
   const [sku, setSku] = useState('');
   const [name, setName] = useState('');
   const [unitId, setUnitId] = useState('');
+  const [unitCost, setUnitCost] = useState('0');
   const [formError, setFormError] = useState<string | null>(null);
 
   const params = new URLSearchParams({ page: String(page), limit: '20' });
@@ -52,7 +54,7 @@ export function ProductsPage() {
       if (editingId) {
         return apiRequest(`/api/v1/products/${editingId}`, {
           method: 'PATCH',
-          body: JSON.stringify({ name: name.trim() }),
+          body: JSON.stringify({ name: name.trim(), unitCost }),
         });
       }
       return apiRequest('/api/v1/products', {
@@ -61,6 +63,7 @@ export function ProductsPage() {
           sku: sku.trim(),
           name: name.trim(),
           unitId: unitId || units.data?.[0]?.id,
+          unitCost,
         }),
       });
     },
@@ -93,6 +96,7 @@ export function ProductsPage() {
     setSku('');
     setName('');
     setUnitId(units.data?.[0]?.id ?? '');
+    setUnitCost('0');
     setFormError(null);
     setDrawerOpen(true);
   }
@@ -102,6 +106,7 @@ export function ProductsPage() {
     setSku(p.sku);
     setName(p.name);
     setUnitId(p.unitId);
+    setUnitCost(p.unitCost);
     setFormError(null);
     setDrawerOpen(true);
   }
@@ -238,6 +243,14 @@ export function ProductsPage() {
               </option>
             ))}
           </Select>
+          <Input
+            type="number"
+            min="0"
+            step="0.001"
+            label={t('unitCost')}
+            value={unitCost}
+            onChange={(e) => setUnitCost(e.target.value)}
+          />
           {formError && (
             <div
               role="alert"

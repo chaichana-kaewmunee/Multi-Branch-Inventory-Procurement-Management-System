@@ -88,6 +88,7 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
         name: t.String({ minLength: 1, maxLength: 255 }),
         categoryId: t.Optional(uuid),
         unitId: uuid,
+        unitCost: t.Optional(t.String({ pattern: '^\\d{1,15}(\\.\\d{1,3})?$' })),
       }),
     },
   )
@@ -128,6 +129,7 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
       body: t.Object({
         name: t.Optional(t.String({ minLength: 1, maxLength: 255 })),
         categoryId: t.Optional(uuid),
+        unitCost: t.Optional(t.String({ pattern: '^\\d{1,15}(\\.\\d{1,3})?$' })),
       }),
     },
   )

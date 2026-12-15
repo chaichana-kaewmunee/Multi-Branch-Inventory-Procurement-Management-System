@@ -174,6 +174,7 @@ export const products = pgTable(
     name: varchar('name', { length: 255 }).notNull(),
     categoryId: uuid('category_id'),
     unitId: uuid('unit_id').notNull(),
+    unitCost: numeric('unit_cost', { precision: 18, scale: 3 }).notNull().default('0'),
     status: varchar('status', { length: 20 }).$type<ProductStatus>().notNull().default('active'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

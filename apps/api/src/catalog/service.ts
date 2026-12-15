@@ -86,8 +86,12 @@ export async function getProduct(orgId: string, id: string): Promise<ProductRow 
 export async function createProduct(
   orgId: string,
   userId: string,
-  input: { sku: string; name: string; categoryId?: string; unitId: string },
+  input: { sku: string; name: string; categoryId?: string; unitId: string; unitCost?: string },
 ): Promise<Result<ProductRow>> {
+  const unitCost = input.unitCost ?? '0';
+  if (!/^\d{1,15}(\.\d{1,3})?$/.test(unitCost)) {
+    return fail(422, 'VALIDATION_ERROR', 'Unit cost must be a non-negative decimal with up to 3 places');
+  }
   const db = getDb();
   const [unit] = await db
     .select({ id: schema.productUnits.id })
@@ -115,6 +119,7 @@ export async function createProduct(
             name: input.name.trim(),
             unitId: input.unitId,
             categoryId: input.categoryId ?? null,
+            unitCost,
           })
           .returning();
         await audit.log(
@@ -141,10 +146,16 @@ export async function updateProduct(
   orgId: string,
   userId: string,
   id: string,
-  patch: { name?: string; categoryId?: string },
+  patch: { name?: string; categoryId?: string; unitCost?: string },
 ): Promise<Result<ProductRow>> {
-  const sets: { name?: string; categoryId?: string } = {};
+  const sets: { name?: string; categoryId?: string; unitCost?: string } = {};
   if (patch.name !== undefined) sets.name = patch.name.trim();
+  if (patch.unitCost !== undefined) {
+    if (!/^\d{1,15}(\.\d{1,3})?$/.test(patch.unitCost)) {
+      return fail(422, 'VALIDATION_ERROR', 'Unit cost must be a non-negative decimal with up to 3 places');
+    }
+    sets.unitCost = patch.unitCost;
+  }
   if (patch.categoryId !== undefined) {
     if (!(await categoryInOrg(orgId, patch.categoryId))) {
       return fail(422, 'VALIDATION_ERROR', 'Category not found in organization');

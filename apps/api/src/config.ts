@@ -20,6 +20,17 @@ const PLACEHOLDER_DATABASE_MARKERS = [
 ];
 const MIN_SESSION_SECRET_LENGTH = 32;
 
+function isAllowedProductionOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    if (url.origin !== origin || url.username || url.password) return false;
+    return url.protocol === 'https:' ||
+      (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
+  } catch {
+    return false;
+  }
+}
+
 function requireValue(source: Record<string, string | undefined>, name: string): string {
   const value = source[name];
   if (value === undefined || value.trim().length === 0) {
@@ -75,9 +86,9 @@ export function parseConfig(source: Record<string, string | undefined>): ApiConf
     .filter(Boolean);
   if (
     nodeEnv === 'production' &&
-    corsOrigins.some((origin) => origin === '*' || !/^https:\/\//.test(origin))
+    corsOrigins.some((origin) => !isAllowedProductionOrigin(origin))
   ) {
-    throw new Error('CORS_ORIGIN must contain explicit HTTPS origins in production');
+    throw new Error('CORS_ORIGIN must contain HTTPS origins or explicit loopback HTTP origins in production');
   }
   if (
     nodeEnv === 'production' &&

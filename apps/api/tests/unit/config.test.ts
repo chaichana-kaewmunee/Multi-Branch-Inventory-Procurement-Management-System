@@ -58,7 +58,16 @@ describe('parseConfig (fail closed)', () => {
   it('rejects wildcard CORS origins in production', () => {
     expect(() =>
       parseConfig({ ...valid, NODE_ENV: 'production', CORS_ORIGIN: '*' }),
-    ).toThrow('explicit HTTPS origins');
+    ).toThrow('HTTPS origins or explicit loopback HTTP origins');
+  });
+
+  it('allows loopback HTTP origins for local production-mode deployments', () => {
+    const cfg = parseConfig({
+      ...valid,
+      NODE_ENV: 'production',
+      CORS_ORIGIN: 'http://localhost:5173',
+    });
+    expect(cfg.corsOrigins).toEqual(['http://localhost:5173']);
   });
 
   it('rejects a secret shorter than 32 characters', () => {

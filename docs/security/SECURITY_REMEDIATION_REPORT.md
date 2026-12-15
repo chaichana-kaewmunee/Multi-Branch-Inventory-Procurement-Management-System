@@ -1,5 +1,7 @@
 # StockFlow Security Remediation Report
 
+> Historical verification snapshot. Current test counts and run provenance are maintained in [`../VERIFICATION.md`](../VERIFICATION.md).
+
 ## 1. Executive Summary
 
 All 28 findings from the security audit (`FINAL-REPORT.md`, commit `7094968a400d7db4615a743106dd9d1dba5e96ac`) have been independently verified against the source code and remediated across 5 implementation phases:

@@ -137,6 +137,8 @@ features until it passes (proposal §11).
 ## Gate 7 — Production Hardening
 **Status: PASSED** (evidence below).
 
+> The verification figures below are historical evidence from the original gate review. Current local/CI counts and provenance are tracked in `docs/VERIFICATION.md`.
+
 - [x] Playwright critical journeys (09-TESTING.md §6) green.
       Verified: `tests/e2e/critical-journeys.spec.ts`, `tests/e2e/account-approval.spec.ts`, `tests/e2e/workflows-and-security.spec.ts`, `tests/e2e/business-lifecycle.spec.ts`, and `tests/e2e/multi-role-procurement-journey.spec.ts` (`bunx playwright test --workers=1` — 6/6 passed: unauthenticated redirect, negative login error handling, login, dashboard, i18n toggle, navigation across all 8 modules, Reports Low Stock, audit logs & security settings, forged org header 403, missing CSRF token 403, logout session revocation & cache clearing, self-registration with org code + admin approval + login, multi-role PO -> Approve -> GRN -> Transfer -> Branch A/B 403 isolation, zero 5xx responses).
 - [x] Security regression suite green; full security audit & remediation pass done.
@@ -151,4 +153,4 @@ features until it passes (proposal §11).
       Verified: `README.md` updated with stack, quickstart, Docker Compose, verification commands, backup/restore procedure, and doc index (`docs/`).
 - [x] No open P0/P1 defects.
       Verified: E2E caught missing `x-active-organization` propagation and `goods_receipts.created_at` sort bug — both fixed and re-verified.
-- **Evidence:** `bun run typecheck` (exit 0), `bun run lint` (exit 0), `bun run build` (exit 0), `bun run test:unit` (49/49), `bun run test:integration` (125/125), `bunx playwright test --workers=1` (6/6), GitHub Actions CI (`verify`, `integration`, `e2e`, `docker` 4/4 green), clean DB migration (14/14) + backup/restore drill (`docs/OPERATIONS_RECOVERY_DRILL.md`). Current counts are tracked in `docs/VERIFICATION.md`.
+- **Historical Evidence:** `bun run typecheck` (exit 0), `bun run lint` (exit 0), `bun run build` (exit 0), `bun run test:unit` (49/49), `bun run test:integration` (125/125), `bunx playwright test --workers=1` (6/6), GitHub Actions CI (`verify`, `integration`, `e2e`, `docker` 4/4 green), clean DB migration (14/14) + backup/restore drill (`docs/OPERATIONS_RECOVERY_DRILL.md`). Current results are in `docs/VERIFICATION.md`.

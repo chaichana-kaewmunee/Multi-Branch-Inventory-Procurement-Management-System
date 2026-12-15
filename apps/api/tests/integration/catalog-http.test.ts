@@ -139,17 +139,24 @@ describe('catalog HTTP', () => {
       sku: `SKU-${run}-1`,
       name: 'Widget',
       unitId: unitA,
+      unitCost: '12.500',
     });
     expect(created.status).toBe(201);
     const id = ((await json(created)).data as { id: string }).id;
 
     const read = await req('GET', `/api/v1/products/${id}`, s, orgA);
     expect(read.status).toBe(200);
-    expect(((await json(read)).data as { sku: string }).sku).toBe(`SKU-${run}-1`);
+    const readBody = (await json(read)).data as { sku: string; unitCost: string };
+    expect(readBody.sku).toBe(`SKU-${run}-1`);
+    expect(readBody.unitCost).toBe('12.500');
+
+    const updated = await req('PATCH', `/api/v1/products/${id}`, s, orgA, { unitCost: '13.250' });
+    expect(updated.status).toBe(200);
+    expect(((await json(updated)).data as { unitCost: string }).unitCost).toBe('13.250');
 
     // Audit row written in the same request, attributed to the caller.
     const logs = await auditFor(id);
-    expect(logs.map((l) => l.action)).toEqual(['PRODUCT_CREATED']);
+    expect(logs.map((l) => l.action)).toEqual(['PRODUCT_CREATED', 'PRODUCT_UPDATED']);
     expect(logs[0]?.userId).toBeDefined();
   });
 

@@ -181,16 +181,17 @@ export async function postGoodsReceipt(
       .where(and(eq(schema.purchaseOrderItems.organizationId, orgId), eq(schema.purchaseOrderItems.purchaseOrderId, po.id)))
       .orderBy(schema.purchaseOrderItems.id)
       .for('update');
+    const poItemsById = new Map(poItems.map((item) => [item.id, item]));
 
     const totalsByPoi = new Map<string, bigint>();
     for (const grItem of grItems) {
-      const poi = poItems.find(p => p.id === grItem.purchaseOrderItemId);
+      const poi = poItemsById.get(grItem.purchaseOrderItemId);
       if (!poi) return fail(404, 'NOT_FOUND', 'PO item not found');
       totalsByPoi.set(poi.id, (totalsByPoi.get(poi.id) ?? 0n) + parseMilliUnits(grItem.quantity || '0'));
     }
 
     for (const [poiId, newTotal] of totalsByPoi.entries()) {
-      const poi = poItems.find(p => p.id === poiId)!;
+      const poi = poItemsById.get(poiId)!;
       const currentReceived = parseMilliUnits(poi.receivedQuantity || '0');
       const ordered = parseMilliUnits(poi.quantity);
 
@@ -201,7 +202,7 @@ export async function postGoodsReceipt(
 
     // 4. Process stock (good/sellable quantity only; damaged goods are excluded from on-hand stock) and update PO items
     for (const grItem of grItems) {
-      const poi = poItems.find(p => p.id === grItem.purchaseOrderItemId)!;
+      const poi = poItemsById.get(grItem.purchaseOrderItemId)!;
       const totalMilli = parseMilliUnits(grItem.quantity || '0');
       const dmgMilli = parseMilliUnits(grItem.damagedQuantity || '0');
       const goodMilli = totalMilli - dmgMilli;

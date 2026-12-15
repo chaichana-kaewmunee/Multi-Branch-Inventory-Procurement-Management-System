@@ -32,6 +32,7 @@ describe('Security Remediation Regression Tests', () => {
       const cfg = parseConfig({
         DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
         SESSION_SECRET: 'a'.repeat(32),
+        NODE_ENV: 'development',
         TRUSTED_PROXIES: '127.0.0.1, 172.16.0.0/12',
       });
       expect(cfg.trustedProxies).toEqual(['127.0.0.1', '172.16.0.0/12']);
