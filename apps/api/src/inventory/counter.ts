@@ -1,5 +1,5 @@
 import { schema } from '@stockflow/database';
-import { eq, and } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import type { Tx } from '@stockflow/database';
 
 export class CounterService {
@@ -14,42 +14,27 @@ export class CounterService {
     year: number,
     padLength = 5,
   ): Promise<string> {
-    const [counter] = await tx
-      .select()
-      .from(schema.documentCounters)
-      .where(
-        and(
-          eq(schema.documentCounters.organizationId, organizationId),
-          eq(schema.documentCounters.documentType, docType),
-          eq(schema.documentCounters.year, year)
-        )
-      )
-      .for('update');
-
-    let nextNumber;
-    if (!counter) {
-      // Initialize first counter for this year
-      await tx.insert(schema.documentCounters).values({
+    const [row] = await tx
+      .insert(schema.documentCounters)
+      .values({
         organizationId,
         documentType: docType,
         year,
         lastValue: 1,
-      });
-      nextNumber = 1;
-    } else {
-      nextNumber = counter.lastValue + 1;
-      await tx
-        .update(schema.documentCounters)
-        .set({ lastValue: nextNumber })
-        .where(
-          and(
-            eq(schema.documentCounters.organizationId, organizationId),
-            eq(schema.documentCounters.documentType, docType),
-            eq(schema.documentCounters.year, year)
-          )
-        );
-    }
+      })
+      .onConflictDoUpdate({
+        target: [
+          schema.documentCounters.organizationId,
+          schema.documentCounters.documentType,
+          schema.documentCounters.year,
+        ],
+        set: {
+          lastValue: sql`${schema.documentCounters.lastValue} + 1`,
+        },
+      })
+      .returning({ lastValue: schema.documentCounters.lastValue });
 
+    const nextNumber = row!.lastValue;
     return `${docType}-${year}-${nextNumber.toString().padStart(padLength, '0')}`;
   }
 }

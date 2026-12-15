@@ -41,6 +41,10 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
         set.status = g.status;
         return g.body;
       }
+      if (!g.isOrgWide && g.branchIds.size === 0) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'No branch scope assigned to reject users');
+      }
       const items = await listUsers(g.orgId, query.status);
       return { success: true, data: { items } };
     },
@@ -57,6 +61,10 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
       if (!g.ok) {
         set.status = g.status;
         return g.body;
+      }
+      if (!g.isOrgWide && g.branchIds.size === 0) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'No branch scope assigned to reject users');
       }
 
       let assignedBranchIds: string[] | undefined = body?.branchIds
@@ -124,6 +132,10 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
         set.status = g.status;
         return g.body;
       }
+      if (!g.isOrgWide && g.branchIds.size === 0) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'No branch scope assigned to reject users');
+      }
       if (!g.isOrgWide) {
         set.status = 403;
         return errorBody('FORBIDDEN', 'Only an organization owner can unlock accounts');
@@ -152,6 +164,10 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
       if (!g.ok) {
         set.status = g.status;
         return g.body;
+      }
+      if (!g.isOrgWide && g.branchIds.size === 0) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'No branch scope assigned to reject users');
       }
       try {
         const data = await rejectUser({

@@ -57,6 +57,10 @@ export async function createGoodsReceipt(
     if (poItems.length === 0) return fail(400, 'VALIDATION_ERROR', 'PO has no items');
 
     const seenPoItems = new Set<string>();
+    if (input.items.length === 0) {
+      return fail(400, 'VALIDATION_ERROR', 'At least one item is required');
+    }
+    const NON_NEG_DECIMAL = /^\d+(\.\d{1,3})?$/;
     const grItemsData = [];
     for (const item of input.items) {
       if (seenPoItems.has(item.poItemId)) {
@@ -65,16 +69,19 @@ export async function createGoodsReceipt(
       seenPoItems.add(item.poItemId);
       const poi = poItems.find(p => p.id === item.poItemId);
       if (!poi) return fail(404, 'NOT_FOUND', `PO item ${item.poItemId} not found or belongs to another org`);
-      const recv = Number(item.receivedQuantity);
-      const dmg = Number(item.damagedQuantity);
-      if (!Number.isFinite(recv) || !Number.isFinite(dmg) || recv < 0 || dmg < 0 || recv + dmg <= 0) {
+      if (!NON_NEG_DECIMAL.test(item.receivedQuantity) || !NON_NEG_DECIMAL.test(item.damagedQuantity)) {
+        return fail(400, 'VALIDATION_ERROR', 'Quantities must be non-negative decimals with up to 3 decimal places');
+      }
+      const recvMilli = Math.round(Number(item.receivedQuantity) * 1000);
+      const dmgMilli = Math.round(Number(item.damagedQuantity) * 1000);
+      if (recvMilli + dmgMilli <= 0) {
         return fail(400, 'VALIDATION_ERROR', 'Quantities must be non-negative and total received must be positive');
       }
       grItemsData.push({
         organizationId: orgId,
         purchaseOrderItemId: poi.id,
         productId: poi.productId,
-        receivedQuantity: item.receivedQuantity,
+        totalQuantity: ((recvMilli + dmgMilli) / 1000).toString(),
         damagedQuantity: item.damagedQuantity,
       });
     }
@@ -97,7 +104,7 @@ export async function createGoodsReceipt(
       organizationId: i.organizationId,
       purchaseOrderItemId: i.purchaseOrderItemId,
       productId: i.productId,
-      quantity: (Number(i.receivedQuantity) + Number(i.damagedQuantity)).toString(),
+      quantity: i.totalQuantity,
       damagedQuantity: i.damagedQuantity,
     }));
     const grItems = await tx.insert(schema.goodsReceiptItems).values(finalGrItems).returning();
@@ -185,17 +192,19 @@ export async function postGoodsReceipt(
       }
     }
 
-    // 4. Process stock and update PO items
+    // 4. Process stock (good/sellable quantity only; damaged goods are excluded from on-hand stock) and update PO items
     for (const grItem of grItems) {
       const poi = poItems.find(p => p.id === grItem.purchaseOrderItemId)!;
-      const total = Number(grItem.quantity || '0');
+      const totalMilli = Math.round(Number(grItem.quantity || '0') * 1000);
+      const dmgMilli = Math.round(Number(grItem.damagedQuantity || '0') * 1000);
+      const goodMilli = totalMilli - dmgMilli;
 
-      if (total > 0) {
+      if (goodMilli > 0) {
         await postStockMovement({
           organizationId: orgId,
           warehouseId: grn.warehouseId,
           productId: poi.productId,
-          delta: total.toString(),
+          delta: (goodMilli / 1000).toString(),
           movementType: 'receipt',
           referenceType: 'goods_receipt',
           referenceId: grn.id,

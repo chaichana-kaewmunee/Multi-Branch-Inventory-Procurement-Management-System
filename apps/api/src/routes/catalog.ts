@@ -31,7 +31,13 @@ async function gate(request: Request, permission: string, branchId?: string) {
   if ('status' in result) {
     return { ok: false as const, status: result.status, body: errorBody(result.code, result.message) };
   }
-  return { ok: true as const, orgId: result.access.organizationId, userId: session.ctx.userId };
+  return {
+    ok: true as const,
+    orgId: result.access.organizationId,
+    userId: session.ctx.userId,
+    isOrgWide: result.access.isOrgWide,
+    branchIds: result.access.branchIds,
+  };
 }
 
 const uuid = t.String({ format: 'uuid' });
@@ -148,7 +154,12 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
       set.status = g.status;
       return g.body;
     }
-    return { success: true, data: await catalog.listWarehouses(g.orgId) };
+    if (!g.isOrgWide && g.branchIds.size === 0) {
+      return { success: true, data: [] };
+    }
+    const all = await catalog.listWarehouses(g.orgId);
+    const data = g.isOrgWide ? all : all.filter((w) => g.branchIds.has(w.branchId));
+    return { success: true, data };
   })
   .post(
     '/warehouses',
@@ -222,10 +233,14 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
       set.status = g.status;
       return g.body;
     }
+    if (!g.isOrgWide && g.branchIds.size === 0) {
+      return { success: true, data: [] };
+    }
     const db = getDb();
     const items = await db
       .select()
       .from(schema.branches)
       .where(eq(schema.branches.organizationId, g.orgId));
-    return { success: true, data: items };
+    const data = g.isOrgWide ? items : items.filter((b) => g.branchIds.has(b.id));
+    return { success: true, data };
   });

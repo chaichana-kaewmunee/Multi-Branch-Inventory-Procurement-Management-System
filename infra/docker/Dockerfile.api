@@ -22,11 +22,12 @@ FROM oven/bun:1.4 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
-COPY --from=build /app/package.json /app/bun.lock ./
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/packages ./packages
-COPY --from=build /app/database ./database
-COPY --from=build /app/apps/api/dist ./apps/api/dist
+COPY --from=build --chown=bun:bun /app/package.json /app/bun.lock ./
+COPY --from=build --chown=bun:bun /app/node_modules ./node_modules
+COPY --from=build --chown=bun:bun /app/packages ./packages
+COPY --from=build --chown=bun:bun /app/database ./database
+COPY --from=build --chown=bun:bun /app/apps/api/dist ./apps/api/dist
 
+USER bun
 EXPOSE 3000
 CMD ["bun", "run", "apps/api/dist/server.js"]

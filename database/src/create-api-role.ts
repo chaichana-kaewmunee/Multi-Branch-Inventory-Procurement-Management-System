@@ -57,8 +57,9 @@ async function main() {
     await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE audit_logs FROM ${ROLE}`);
     await sql.unsafe(`GRANT SELECT, INSERT ON TABLE audit_logs TO ${ROLE}`);
 
-    // Procurement (0009): goods receipt lines are append-only for the API (no DELETE).
-    await sql.unsafe(`REVOKE DELETE ON TABLE goods_receipt_items FROM ${ROLE}`);
+    // Procurement & Transfers (0009, 0012): append-only for the API (no UPDATE/DELETE).
+    await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE goods_receipt_items FROM ${ROLE}`);
+    await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE stock_transfer_events FROM ${ROLE}`);
 
     console.log(`[api-role] grants applied; SEC-15 on stock_movements, FR-1202 on audit_logs, GR lines no DELETE`);
   } finally {

@@ -2,6 +2,7 @@
  * Auth routes: register, login, logout, current user, and session management.
  * Mounted under /api/v1/auth. Thin handlers; all rules live in auth/service.ts.
  */
+import { timingSafeEqual } from 'node:crypto';
 import { Elysia, t } from 'elysia';
 import { and, eq } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
@@ -38,8 +39,13 @@ export async function requireSession(
   if (!ctx) return { status: 401, code: 'UNAUTHORIZED', message: 'Authentication required' };
 
   const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(method);
-  if (unsafe && request.headers.get('x-csrf-token') !== ctx.csrfToken) {
-    return { status: 403, code: 'FORBIDDEN', message: 'CSRF token missing or invalid' };
+  if (unsafe) {
+    const headerToken = request.headers.get('x-csrf-token') ?? '';
+    const a = Buffer.from(headerToken, 'utf8');
+    const b = Buffer.from(ctx.csrfToken, 'utf8');
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      return { status: 403, code: 'FORBIDDEN', message: 'CSRF token missing or invalid' };
+    }
   }
   return { ctx };
 }
