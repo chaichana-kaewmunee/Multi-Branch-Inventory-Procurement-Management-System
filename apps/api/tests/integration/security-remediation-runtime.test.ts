@@ -189,6 +189,25 @@ describe('P0: RBAC & Branch Isolation (F4-F5, F11, F13-F15)', () => {
     );
     expect(auditAllowed.status).toBe(200);
 
+    // Branch A admin can list only memberships overlapping Branch A.
+    // Branch assignments returned to the caller are also restricted to Branch A.
+    const membersRes = await app.handle(
+      new Request('http://localhost/api/v1/users/members', {
+        headers: branchAAdmin.headers,
+      }),
+    );
+    expect(membersRes.status).toBe(200);
+    const membersBody = (await membersRes.json()) as {
+      data: { items: Array<{ membershipId: string; branchIds: string[] }> };
+    };
+    const memberIds = new Set(membersBody.data.items.map((item) => item.membershipId));
+    expect(memberIds.has(branchAAdmin.membershipId)).toBe(true);
+    expect(memberIds.has(branchAAuditor.membershipId)).toBe(true);
+    expect(memberIds.has(branchBStaff.membershipId)).toBe(false);
+    for (const item of membersBody.data.items) {
+      expect(item.branchIds.every((branchId) => branchId === branchA.id)).toBe(true);
+    }
+
     // F15: Zero-branch non-owner admin cannot grant branches via PATCH /members/:membershipId
     const zeroAdminPatch = await app.handle(
       new Request(`http://localhost/api/v1/users/members/${zeroBranchStaff.membershipId}`, {

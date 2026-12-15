@@ -192,6 +192,11 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
       set.status = g.status;
       return g.body;
     }
+    if (!g.isOrgWide && g.branchIds.size === 0) {
+      set.status = 403;
+      return errorBody('FORBIDDEN', 'No branch scope assigned to list members');
+    }
+
     const db = getDb();
     const rows = await db
       .select({
@@ -205,7 +210,36 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
       .innerJoin(schema.users, eq(schema.users.id, schema.memberships.userId))
       .where(eq(schema.memberships.organizationId, g.orgId));
 
-    const membershipIds = rows.map((r) => r.membershipId);
+    const branchRows = rows.length
+      ? await db
+          .select({
+            membershipId: schema.userBranchAccess.membershipId,
+            branchId: schema.userBranchAccess.branchId,
+          })
+          .from(schema.userBranchAccess)
+          .where(
+            inArray(
+              schema.userBranchAccess.membershipId,
+              rows.map((r) => r.membershipId),
+            ),
+          )
+      : [];
+
+    const branchIdsByMembership = new Map<string, string[]>();
+    for (const branchRow of branchRows) {
+      const ids = branchIdsByMembership.get(branchRow.membershipId) ?? [];
+      ids.push(branchRow.branchId);
+      branchIdsByMembership.set(branchRow.membershipId, ids);
+    }
+
+    const visibleRows = g.isOrgWide
+      ? rows
+      : rows.filter((row) => {
+          const memberBranchIds = branchIdsByMembership.get(row.membershipId) ?? [];
+          return memberBranchIds.some((branchId) => g.branchIds.has(branchId));
+        });
+
+    const membershipIds = visibleRows.map((r) => r.membershipId);
     const roleRows = membershipIds.length
       ? await db
           .select({
@@ -217,20 +251,12 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
           .where(inArray(schema.membershipRoles.membershipId, membershipIds))
       : [];
 
-    const branchRows = membershipIds.length
-      ? await db
-          .select({
-            membershipId: schema.userBranchAccess.membershipId,
-            branchId: schema.userBranchAccess.branchId,
-          })
-          .from(schema.userBranchAccess)
-          .where(inArray(schema.userBranchAccess.membershipId, membershipIds))
-      : [];
-
-    const items = rows.map((r) => ({
+    const items = visibleRows.map((r) => ({
       ...r,
       roles: roleRows.filter((rr) => rr.membershipId === r.membershipId).map((rr) => rr.roleName),
-      branchIds: branchRows.filter((br) => br.membershipId === r.membershipId).map((br) => br.branchId),
+      branchIds: g.isOrgWide
+        ? (branchIdsByMembership.get(r.membershipId) ?? [])
+        : (branchIdsByMembership.get(r.membershipId) ?? []).filter((branchId) => g.branchIds.has(branchId)),
     }));
 
     return { success: true, data: { items } };
