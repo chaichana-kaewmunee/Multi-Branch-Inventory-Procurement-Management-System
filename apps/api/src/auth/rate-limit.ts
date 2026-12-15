@@ -22,11 +22,6 @@ export function createRateLimiter(
         windows.delete(k);
       }
     }
-    while (windows.size >= maxEntries) {
-      const oldest = windows.keys().next().value;
-      if (oldest === undefined) break;
-      windows.delete(oldest);
-    }
   }
 
   return {
@@ -36,6 +31,7 @@ export function createRateLimiter(
       if (!entry || current - entry.start >= windowMs) {
         if (!entry && windows.size >= maxEntries) {
           prune(current);
+          if (windows.size >= maxEntries) return false;
         }
         windows.set(key, { start: current, count: 1 });
         return true;

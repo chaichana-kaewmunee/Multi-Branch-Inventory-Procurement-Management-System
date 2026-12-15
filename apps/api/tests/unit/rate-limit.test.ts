@@ -28,4 +28,18 @@ describe('rate limiter (SEC-16 support)', () => {
     limiter.reset('a');
     expect(limiter.hit('a')).toBe(true);
   });
+
+  it('does not evict active windows when full, but admits new keys after expiry', () => {
+    let now = 0;
+    const limiter = createRateLimiter(1, 1000, () => now, 2);
+    expect(limiter.hit('a')).toBe(true);
+    expect(limiter.hit('b')).toBe(true);
+    expect(limiter.hit('a')).toBe(false);
+
+    expect(limiter.hit('c')).toBe(false);
+    expect(limiter.hit('a')).toBe(false);
+
+    now = 1000;
+    expect(limiter.hit('c')).toBe(true);
+  });
 });

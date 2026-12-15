@@ -16,6 +16,22 @@ import {
 const db = getDb();
 const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
+async function expectForeignKeyViolation(action: () => Promise<unknown>) {
+  let error: unknown;
+  try {
+    await action();
+  } catch (caught) {
+    error = caught;
+  }
+
+  let current = error;
+  while (current !== null && typeof current === 'object') {
+    if ('code' in current && current.code === '23503') return;
+    current = 'cause' in current ? current.cause : undefined;
+  }
+  throw new Error('Expected PostgreSQL foreign-key violation');
+}
+
 let orgId: string;
 let whSource: string;
 let whDest: string;
@@ -78,6 +94,122 @@ afterAll(async () => {
 });
 
 describe('Data Integrity & Concurrency Invariants', () => {
+  it('database rejects cross-organization inventory references', async () => {
+    const [orgB] = await db
+      .insert(schema.organizations)
+      .values({ name: `Integrity FK ${run}`, slug: `integrity-fk-${run}` })
+      .returning({ id: schema.organizations.id });
+    const [branchB] = await db
+      .insert(schema.branches)
+      .values({ organizationId: orgB!.id, name: 'Other', code: `FK${run}` })
+      .returning({ id: schema.branches.id });
+    const [unitB] = await db
+      .insert(schema.productUnits)
+      .values({ organizationId: orgB!.id, name: `unit-fk-${run}`, dimension: 'unit' })
+      .returning({ id: schema.productUnits.id });
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.products).values({
+        organizationId: orgId,
+        sku: `XFK-${run}`,
+        name: 'Cross-organization unit',
+        unitId: unitB!.id,
+      }),
+    );
+    const [productB] = await db
+      .insert(schema.products)
+      .values({ organizationId: orgB!.id, sku: `FK-${run}`, name: 'Other product', unitId: unitB!.id })
+      .returning({ id: schema.products.id });
+    const [warehouseB] = await db
+      .insert(schema.warehouses)
+      .values({ organizationId: orgB!.id, branchId: branchB!.id, code: `FK${run}`, name: 'Other' })
+      .returning({ id: schema.warehouses.id });
+
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.warehouses).values({
+        organizationId: orgId,
+        branchId: branchB!.id,
+        code: `XFK${run}`,
+        name: 'Cross-organization branch',
+      }),
+    );
+
+    const [transfer] = await db
+      .insert(schema.stockTransfers)
+      .values({
+        organizationId: orgId,
+        sourceWarehouseId: whSource,
+        destinationWarehouseId: whDest,
+        createdBy: creatorId,
+        documentNo: `FK-${run}`,
+      })
+      .returning({ id: schema.stockTransfers.id });
+    expect(transfer).toBeDefined();
+
+    const [productA] = await db
+      .insert(schema.products)
+      .values({ organizationId: orgId, sku: `FK-A-${run}`, name: 'Tenant A product', unitId })
+      .returning({ id: schema.products.id });
+    const [unitA2] = await db
+      .insert(schema.productUnits)
+      .values({ organizationId: orgId, name: `other-unit-fk-${run}`, dimension: 'unit' })
+      .returning({ id: schema.productUnits.id });
+
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.stockTransfers).values({
+        organizationId: orgId,
+        sourceWarehouseId: whSource,
+        destinationWarehouseId: warehouseB!.id,
+        createdBy: creatorId,
+        documentNo: `XFK-${run}`,
+      }),
+    );
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.stockTransferItems).values({
+        organizationId: orgId,
+        stockTransferId: transfer!.id,
+        productId: productA!.id,
+        quantity: '1',
+        unitId: unitA2!.id,
+      }),
+    );
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.stockTransferItems).values({
+        organizationId: orgId,
+        stockTransferId: transfer!.id,
+        productId: productB!.id,
+        quantity: '1',
+        unitId: unitB!.id,
+      }),
+    );
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.stockBalances).values({
+        organizationId: orgId,
+        warehouseId: warehouseB!.id,
+        productId: productB!.id,
+      }),
+    );
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.stockMovements).values({
+        organizationId: orgId,
+        warehouseId: warehouseB!.id,
+        productId: productB!.id,
+        movementType: 'receive',
+        quantity: '1',
+        referenceType: 'test',
+        referenceId: crypto.randomUUID(),
+        createdBy: creatorId,
+      }),
+    );
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.stockTransferEvents).values({
+        organizationId: orgB!.id,
+        stockTransferId: transfer!.id,
+        eventType: 'received',
+        createdBy: creatorId,
+      }),
+    );
+  });
+
   it('5x concurrent transfer dispatch + 5x concurrent receive conserve stock and reconcile with 0 mismatches', async () => {
     const [prod] = await db
       .insert(schema.products)

@@ -21,6 +21,7 @@ let branchA: string;
 let warehouseA: string;
 let warehouseB: string;
 let unitA: string;
+let unitB: string;
 let productA: string;
 let productB: string;
 let supplierA: string;
@@ -133,6 +134,11 @@ beforeAll(async () => {
     .values({ organizationId: orgA, name: `pcs-${run}`, dimension: 'unit' })
     .returning({ id: schema.productUnits.id });
   unitA = u!.id;
+  const [uB] = await db
+    .insert(schema.productUnits)
+    .values({ organizationId: orgB, name: `pcs-b-${run}`, dimension: 'unit' })
+    .returning({ id: schema.productUnits.id });
+  unitB = uB!.id;
   const [pa] = await db
     .insert(schema.products)
     .values({ organizationId: orgA, sku: `PA-${run}`, name: 'Prod A', unitId: unitA })
@@ -140,7 +146,7 @@ beforeAll(async () => {
   productA = pa!.id;
   const [pb] = await db
     .insert(schema.products)
-    .values({ organizationId: orgB, sku: `PB-${run}`, name: 'Prod B', unitId: unitA })
+    .values({ organizationId: orgB, sku: `PB-${run}`, name: 'Prod B', unitId: unitB })
     .returning({ id: schema.products.id });
   productB = pb!.id;
   supplierA = await newSupplier(orgA);

@@ -18,6 +18,7 @@ let orgA: string;
 let orgB: string;
 let branchA: string;
 let unitA: string;
+let unitB: string;
 let warehouseA: string;
 
 async function roleId(name: string): Promise<string> {
@@ -97,6 +98,11 @@ beforeAll(async () => {
     .values({ organizationId: orgA, name: `pcs-a-${run}`, dimension: 'unit' })
     .returning({ id: schema.productUnits.id });
   unitA = uA!.id;
+  const [uB] = await db
+    .insert(schema.productUnits)
+    .values({ organizationId: orgB, name: `pcs-b-${run}`, dimension: 'unit' })
+    .returning({ id: schema.productUnits.id });
+  unitB = uB!.id;
   const [wh] = await db
     .insert(schema.warehouses)
     .values({ organizationId: orgA, branchId: branchA, code: `WA${run}`, name: 'WH A' })
@@ -242,7 +248,7 @@ describe('Adjustment HTTP', () => {
     const s = await userWithRole('mgr-cross', 'manager');
     await db
       .insert(schema.products)
-      .values({ organizationId: orgB, sku: `ADJ-P-B-${run}`, name: 'Other', unitId: unitA })
+      .values({ organizationId: orgB, sku: `ADJ-P-B-${run}`, name: 'Other', unitId: unitB })
       .returning({ id: schema.products.id });
     
   const [adjB] = await db

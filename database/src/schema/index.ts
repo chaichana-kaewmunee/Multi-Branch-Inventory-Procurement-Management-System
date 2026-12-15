@@ -59,7 +59,15 @@ export const branches = pgTable(
     code: varchar('code', { length: 20 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique('branches_org_code_uq').on(t.organizationId, t.code)]
+  (t) => [
+    unique('branches_org_code_uq').on(t.organizationId, t.code),
+    unique('branches_org_id_uq').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'branches_organization_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+  ]
 );
 
 export const memberships = pgTable(
@@ -162,7 +170,15 @@ export const productUnits = pgTable(
     name: varchar('name', { length: 100 }).notNull(),
     dimension: varchar('dimension', { length: 20 }).$type<UnitDimension>().notNull(),
   },
-  (t) => [unique('product_units_org_name_uq').on(t.organizationId, t.name)]
+  (t) => [
+    unique('product_units_org_name_uq').on(t.organizationId, t.name),
+    unique('product_units_org_id_uq').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'product_units_organization_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+  ]
 );
 
 export const products = pgTable(
@@ -180,7 +196,19 @@ export const products = pgTable(
   },
   (t) => [
     unique('products_org_sku_uq').on(t.organizationId, t.sku),
+    unique('products_org_id_uq').on(t.organizationId, t.id),
+    unique('products_org_id_unit_uq').on(t.organizationId, t.id, t.unitId),
     index('products_org_name_idx').on(t.organizationId, t.name),
+    foreignKey({
+      name: 'products_organization_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      name: 'products_unit_org_fk',
+      columns: [t.organizationId, t.unitId],
+      foreignColumns: [productUnits.organizationId, productUnits.id],
+    }),
   ]
 );
 
@@ -210,7 +238,20 @@ export const warehouses = pgTable(
     name: varchar('name', { length: 200 }).notNull(),
     isActive: boolean('is_active').notNull().default(true),
   },
-  (t) => [unique('warehouses_org_code_uq').on(t.organizationId, t.code)]
+  (t) => [
+    unique('warehouses_org_code_uq').on(t.organizationId, t.code),
+    unique('warehouses_org_id_uq').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'warehouses_organization_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      name: 'warehouses_branch_org_fk',
+      columns: [t.organizationId, t.branchId],
+      foreignColumns: [branches.organizationId, branches.id],
+    }),
+  ]
 );
 
 export const warehouseLocations = pgTable(
@@ -245,6 +286,21 @@ export const stockBalances = pgTable(
   (t) => [
     unique('stock_balances_wh_product_uq').on(t.warehouseId, t.productId),
     index('stock_balances_org_product_idx').on(t.organizationId, t.productId),
+    foreignKey({
+      name: 'stock_balances_organization_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      name: 'stock_balances_warehouse_org_fk',
+      columns: [t.organizationId, t.warehouseId],
+      foreignColumns: [warehouses.organizationId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'stock_balances_product_org_fk',
+      columns: [t.organizationId, t.productId],
+      foreignColumns: [products.organizationId, products.id],
+    }),
     // ODR-05: negative stock is never allowed; DB backstop for R-02.
     check('stock_balances_quantity_nonneg_ck', sql`${t.quantity} >= 0`),
   ]
@@ -268,6 +324,21 @@ export const stockMovements = pgTable(
     index('stock_movements_ref_idx').on(t.referenceType, t.referenceId),
     index('stock_movements_wh_product_idx').on(t.warehouseId, t.productId, t.createdAt),
     index('stock_movements_org_created_idx').on(t.organizationId, t.createdAt),
+    foreignKey({
+      name: 'stock_movements_organization_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      name: 'stock_movements_warehouse_org_fk',
+      columns: [t.organizationId, t.warehouseId],
+      foreignColumns: [warehouses.organizationId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'stock_movements_product_org_fk',
+      columns: [t.organizationId, t.productId],
+      foreignColumns: [products.organizationId, products.id],
+    }),
   ]
 );
 
@@ -443,17 +514,60 @@ export const stockTransfers = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique('stock_transfers_org_docno_uq').on(t.organizationId, t.documentNo)]
+  (t) => [
+    unique('stock_transfers_org_docno_uq').on(t.organizationId, t.documentNo),
+    unique('stock_transfers_org_id_uq').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'stock_transfers_organization_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      name: 'stock_transfers_source_warehouse_org_fk',
+      columns: [t.organizationId, t.sourceWarehouseId],
+      foreignColumns: [warehouses.organizationId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'stock_transfers_destination_warehouse_org_fk',
+      columns: [t.organizationId, t.destinationWarehouseId],
+      foreignColumns: [warehouses.organizationId, warehouses.id],
+    }),
+  ]
 );
 
-export const stockTransferItems = pgTable('stock_transfer_items', {
-  id: id(),
-  organizationId: uuid('organization_id').notNull(),
-  stockTransferId: uuid('stock_transfer_id').notNull(),
-  productId: uuid('product_id').notNull(),
-  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
-  unitId: uuid('unit_id').notNull(),
-});
+export const stockTransferItems = pgTable(
+  'stock_transfer_items',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    stockTransferId: uuid('stock_transfer_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+    unitId: uuid('unit_id').notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'stock_transfer_items_organization_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      name: 'stock_transfer_items_transfer_org_fk',
+      columns: [t.organizationId, t.stockTransferId],
+      foreignColumns: [stockTransfers.organizationId, stockTransfers.id],
+    }),
+    foreignKey({
+      name: 'stock_transfer_items_product_unit_org_fk',
+      columns: [t.organizationId, t.productId, t.unitId],
+      foreignColumns: [products.organizationId, products.id, products.unitId],
+    }),
+    foreignKey({
+      name: 'stock_transfer_items_unit_org_fk',
+      columns: [t.organizationId, t.unitId],
+      foreignColumns: [productUnits.organizationId, productUnits.id],
+    }),
+  ]
+);
 
 export const stockTransferEvents = pgTable(
   'stock_transfer_events',
@@ -466,7 +580,19 @@ export const stockTransferEvents = pgTable(
     createdBy: uuid('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('stock_transfer_events_transfer_idx').on(t.stockTransferId, t.createdAt)]
+  (t) => [
+    index('stock_transfer_events_transfer_idx').on(t.stockTransferId, t.createdAt),
+    foreignKey({
+      name: 'stock_transfer_events_organization_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      name: 'stock_transfer_events_transfer_org_fk',
+      columns: [t.organizationId, t.stockTransferId],
+      foreignColumns: [stockTransfers.organizationId, stockTransfers.id],
+    }),
+  ]
 );
 
 /* ------------------------------------------------------------------ */
