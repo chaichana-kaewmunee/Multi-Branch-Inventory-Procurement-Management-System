@@ -187,4 +187,78 @@ describe('Data Integrity & Concurrency Invariants', () => {
     const rows = await recon.reconcile(orgId);
     expect(rows.every((r) => r.isCorrect)).toBe(true);
   });
+
+  it('concurrent GRNs for one PO cannot receive more than the ordered quantity', async () => {
+    const [prod] = await db
+      .insert(schema.products)
+      .values({ organizationId: orgId, sku: `INV-GRN-RACE-${run}`, name: 'Prod GRN race', unitId })
+      .returning({ id: schema.products.id });
+    const productId = prod!.id;
+
+    const po = await createPurchaseOrder(orgId, creatorId, {
+      supplierId,
+      warehouseId: whSource,
+      expectedDate: '2030-01-20',
+      items: [{ productId, orderedQuantity: 10, unitCost: 25 }],
+    });
+    expect(po.ok).toBe(true);
+    if (!po.ok) return;
+
+    expect((await transitionPurchaseOrder(orgId, creatorId, po.value.id, 'submit')).ok).toBe(true);
+    expect((await transitionPurchaseOrder(orgId, approverId, po.value.id, 'approve')).ok).toBe(true);
+    const [poi] = await db
+      .select()
+      .from(schema.purchaseOrderItems)
+      .where(eq(schema.purchaseOrderItems.purchaseOrderId, po.value.id));
+    expect(poi).toBeDefined();
+
+    const receiptResults = await Promise.all(
+      [
+        { receivedQuantity: '7', damagedQuantity: '0' },
+        { receivedQuantity: '5', damagedQuantity: '0' },
+      ].map(({ receivedQuantity, damagedQuantity }) =>
+        createGoodsReceipt(orgId, creatorId, {
+          poId: po.value.id,
+          warehouseId: whSource,
+          receivedDate: '2026-12-14',
+          items: [{ poItemId: poi!.id, receivedQuantity, damagedQuantity }],
+        }),
+      ),
+    );
+    expect(receiptResults.every((result) => result.ok)).toBe(true);
+    const receiptIds = receiptResults.map((result) => {
+      if (!result.ok) throw new Error(`GRN creation failed: ${result.error.code}`);
+      return result.value.grn.id;
+    });
+
+    const postResults = await Promise.all(
+      receiptIds.map((receiptId) => postGoodsReceipt(orgId, approverId, receiptId)),
+    );
+    expect(postResults.filter((result) => result.ok)).toHaveLength(1);
+    expect(postResults.filter((result) => !result.ok).map((result) => result.error.code)).toEqual([
+      'OVER_RECEIVE_REJECTED',
+    ]);
+
+    const [updatedPoi] = await db
+      .select({ receivedQuantity: schema.purchaseOrderItems.receivedQuantity })
+      .from(schema.purchaseOrderItems)
+      .where(eq(schema.purchaseOrderItems.id, poi!.id));
+    const [balance] = await db
+      .select({ quantity: schema.stockBalances.quantity })
+      .from(schema.stockBalances)
+      .where(and(eq(schema.stockBalances.warehouseId, whSource), eq(schema.stockBalances.productId, productId)));
+    const movements = await db
+      .select({ quantity: schema.stockMovements.quantity })
+      .from(schema.stockMovements)
+      .where(and(eq(schema.stockMovements.warehouseId, whSource), eq(schema.stockMovements.productId, productId)));
+
+    expect(['5.000', '7.000']).toContain(updatedPoi?.receivedQuantity);
+    expect(balance?.quantity).toBe(updatedPoi?.receivedQuantity);
+    expect(movements).toHaveLength(1);
+    expect(movements[0]?.quantity).toBe(updatedPoi?.receivedQuantity);
+
+    const recon = new StockReconciliationService();
+    const rows = await recon.reconcile(orgId);
+    expect(rows.every((row) => row.isCorrect)).toBe(true);
+  });
 });

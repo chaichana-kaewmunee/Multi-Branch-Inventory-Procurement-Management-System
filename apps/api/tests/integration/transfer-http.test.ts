@@ -18,9 +18,11 @@ const app = new Elysia().use(transferRoutes);
 let orgA: string;
 let orgB: string;
 let branchA: string;
+let branchDest: string;
 let unitA: string;
 let whSource: string;
 let whDest: string;
+let whCrossBranchDest: string;
 let seedUserId: string;
 
 async function roleId(name: string): Promise<string> {
@@ -32,7 +34,7 @@ async function roleId(name: string): Promise<string> {
   return row.id;
 }
 
-async function userWithRole(tag: string, roleName: string) {
+async function userWithRole(tag: string, roleName: string, accessBranchId = branchA) {
   const [u] = await db
     .insert(schema.users)
     .values({ email: `trf-http-${tag}-${run}@test.local`, passwordHash: 'x', displayName: tag })
@@ -41,7 +43,7 @@ async function userWithRole(tag: string, roleName: string) {
     .insert(schema.memberships)
     .values({ organizationId: orgA, userId: u!.id })
     .returning({ id: schema.memberships.id });
-  await db.insert(schema.userBranchAccess).values({ membershipId: m!.id, branchId: branchA });
+  await db.insert(schema.userBranchAccess).values({ membershipId: m!.id, branchId: accessBranchId });
   await db
     .insert(schema.membershipRoles)
     .values({ membershipId: m!.id, roleId: await roleId(roleName) });
@@ -129,7 +131,12 @@ beforeAll(async () => {
     .insert(schema.branches)
     .values({ organizationId: orgA, name: 'Main', code: `TA${run}` })
     .returning({ id: schema.branches.id });
+  const [brDest] = await db
+    .insert(schema.branches)
+    .values({ organizationId: orgA, name: 'Destination', code: `TB${run}` })
+    .returning({ id: schema.branches.id });
   branchA = br!.id;
+  branchDest = brDest!.id;
   const [un] = await db
     .insert(schema.productUnits)
     .values({ organizationId: orgA, name: `pcs-t-${run}`, dimension: 'unit' })
@@ -143,8 +150,13 @@ beforeAll(async () => {
     .insert(schema.warehouses)
     .values({ organizationId: orgA, branchId: branchA, code: `TD${run}`, name: 'Dest' })
     .returning({ id: schema.warehouses.id });
+  const [wdCrossBranch] = await db
+    .insert(schema.warehouses)
+    .values({ organizationId: orgA, branchId: branchDest, code: `TC${run}`, name: 'Cross-branch destination' })
+    .returning({ id: schema.warehouses.id });
   whSource = ws!.id;
   whDest = wd!.id;
+  whCrossBranchDest = wdCrossBranch!.id;
   const seeder = await userWithRole('seed', 'owner');
   seedUserId = seeder.userId;
 });
@@ -170,6 +182,24 @@ describe('Stock Transfer HTTP', () => {
     expect(String(body.data!.documentNo)).toMatch(/^DRAFT-/);
 
     expect(await balanceOf(whSource, productId)).toBe('10.000');
+  });
+
+  it('rejects a transfer unit that differs from the product unit', async () => {
+    const s = await userWithRole('mgr-unit-mismatch', 'manager');
+    const productId = await makeProduct('unit-mismatch');
+    const [alternateUnit] = await db
+      .insert(schema.productUnits)
+      .values({ organizationId: orgA, name: `box-t-${run}`, dimension: 'unit' })
+      .returning({ id: schema.productUnits.id });
+
+    const res = await req('POST', '/inventory/transfers', s, orgA, {
+      sourceWarehouseId: whSource,
+      destinationWarehouseId: whDest,
+      items: [{ productId, quantity: '1', unitId: alternateUnit!.id }],
+    });
+
+    expect(res.status).toBe(400);
+    expect((await json(res)).error?.code).toBe('UNIT_MISMATCH');
   });
 
   it('dispatch deducts source and records transfer_out; receive adds destination and records transfer_in', async () => {
@@ -202,6 +232,34 @@ describe('Stock Transfer HTTP', () => {
       .where(and(eq(schema.stockMovements.referenceId, transferId), eq(schema.stockMovements.productId, productId)));
     const types = ledger.map((l) => l.movementType).sort();
     expect(types).toEqual(['transfer_in', 'transfer_out']);
+  });
+
+  it('uses source-branch access for create/dispatch and destination-branch access for receive', async () => {
+    const sourceUser = await userWithRole('mgr-source-branch', 'manager', branchA);
+    const destinationUser = await userWithRole('mgr-destination-branch', 'manager', branchDest);
+    const productId = await makeProduct('cross-branch');
+    await seedStock(whSource, productId, '10');
+
+    const createRes = await req('POST', '/inventory/transfers', sourceUser, orgA, {
+      sourceWarehouseId: whSource,
+      destinationWarehouseId: whCrossBranchDest,
+      items: [{ productId, quantity: '4', unitId: unitA }],
+    });
+    expect(createRes.status).toBe(200);
+    const transferId = (await json(createRes)).data!.id as string;
+
+    const destinationDispatch = await req('POST', `/inventory/transfers/${transferId}/dispatch`, destinationUser, orgA);
+    expect(destinationDispatch.status).toBe(403);
+    const dispatch = await req('POST', `/inventory/transfers/${transferId}/dispatch`, sourceUser, orgA);
+    expect(dispatch.status).toBe(200);
+
+    const sourceReceive = await req('POST', `/inventory/transfers/${transferId}/receive`, sourceUser, orgA);
+    expect(sourceReceive.status).toBe(403);
+    const receive = await req('POST', `/inventory/transfers/${transferId}/receive`, destinationUser, orgA);
+    expect(receive.status).toBe(200);
+
+    expect(await balanceOf(whSource, productId)).toBe('6.000');
+    expect(await balanceOf(whCrossBranchDest, productId)).toBe('4.000');
   });
 
   it('dispatch with insufficient source stock fails with 409, stays draft, stock unchanged', async () => {

@@ -4,11 +4,49 @@ import { CounterService } from '../inventory/counter.js';
 import { auditService } from '../inventory/audit.js';
 import { InactiveProductError, InactiveWarehouseError, postStockMovement } from '../inventory/stock.js';
 import { milliUnitsToDecimal, parseMilliUnits } from '../inventory/quantity.js';
-import type { Result } from '../catalog/service.js';
-import { fail, ok } from '../catalog/service.js';
+import { fail, ok, type Result } from '../shared/result.js';
 
 export type GoodsReceiptRow = typeof schema.goodsReceipts.$inferSelect;
 export type GoodsReceiptItemRow = typeof schema.goodsReceiptItems.$inferSelect;
+
+function parsePostedGoodsReceipt(value: string): GoodsReceiptRow | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+
+  const row = parsed as Record<string, unknown>;
+  const { id, organizationId, purchaseOrderId, warehouseId, documentNo, status, receivedBy, receivedAt } = row;
+  if (
+    typeof id !== 'string' ||
+    typeof organizationId !== 'string' ||
+    typeof purchaseOrderId !== 'string' ||
+    typeof warehouseId !== 'string' ||
+    typeof documentNo !== 'string' ||
+    status !== 'posted' ||
+    typeof receivedBy !== 'string' ||
+    typeof receivedAt !== 'string'
+  ) {
+    return null;
+  }
+
+  const receivedAtDate = new Date(receivedAt);
+  if (Number.isNaN(receivedAtDate.getTime())) return null;
+
+  return {
+    id,
+    organizationId,
+    purchaseOrderId,
+    warehouseId,
+    documentNo,
+    status,
+    receivedBy,
+    receivedAt: receivedAtDate,
+  };
+}
 
 export interface CreateGoodsReceiptInput {
   poId: string;
@@ -56,6 +94,7 @@ export async function createGoodsReceipt(
     });
 
     if (poItems.length === 0) return fail(400, 'VALIDATION_ERROR', 'PO has no items');
+    const poItemsById = new Map(poItems.map((item) => [item.id, item]));
 
     const seenPoItems = new Set<string>();
     if (input.items.length === 0) {
@@ -68,7 +107,7 @@ export async function createGoodsReceipt(
         return fail(400, 'VALIDATION_ERROR', `Duplicate poItemId ${item.poItemId} in items`);
       }
       seenPoItems.add(item.poItemId);
-      const poi = poItems.find(p => p.id === item.poItemId);
+      const poi = poItemsById.get(item.poItemId);
       if (!poi) return fail(404, 'NOT_FOUND', `PO item ${item.poItemId} not found or belongs to another org`);
       if (!NON_NEG_DECIMAL.test(item.receivedQuantity) || !NON_NEG_DECIMAL.test(item.damagedQuantity)) {
         return fail(400, 'VALIDATION_ERROR', 'Quantities must be non-negative decimals with up to 3 decimal places');
@@ -79,7 +118,7 @@ export async function createGoodsReceipt(
         recvMilli = parseMilliUnits(item.receivedQuantity);
         dmgMilli = parseMilliUnits(item.damagedQuantity);
       } catch {
-        return fail(400, 'VALIDATION_ERROR', 'Quantities must be non-negative decimals with up to 3 decimal places');
+        return fail(400, 'VALIDATION_ERROR', 'Quantities must fit NUMERIC(18,3) and have up to 3 decimal places');
       }
       if (recvMilli + dmgMilli <= 0) {
         return fail(400, 'VALIDATION_ERROR', 'Quantities must be non-negative and total received must be positive');
@@ -158,7 +197,11 @@ export async function postGoodsReceipt(
           return fail(409, 'IDEMPOTENCY_KEY_REUSED', 'Idempotency-Key has already been used for another request');
         }
         if (existingKey.responseBody) {
-          return ok(JSON.parse(existingKey.responseBody) as GoodsReceiptRow);
+          const cachedReceipt = parsePostedGoodsReceipt(existingKey.responseBody);
+          if (!cachedReceipt || cachedReceipt.id !== grnId || cachedReceipt.organizationId !== orgId) {
+            return fail(500, 'INVALID_IDEMPOTENCY_RESPONSE', 'Stored idempotency response is invalid');
+          }
+          return ok(cachedReceipt);
         }
       }
     }

@@ -15,7 +15,7 @@ import { getDb, schema } from '@stockflow/database';
 import type { Tx } from '@stockflow/database';
 import { AuditService } from '../inventory/audit.js';
 import { CounterService } from '../inventory/counter.js';
-import type { Result } from '../catalog/service.js';
+import { fail, ok, type Result } from '../shared/result.js';
 
 const audit = new AuditService();
 
@@ -64,14 +64,6 @@ export type CreatePurchaseOrderInput = {
   expectedDate?: string;
   items: { productId: string; orderedQuantity: number; unitCost: number }[];
 };
-
-function fail(status: number, code: string, message: string) {
-  return { ok: false as const, error: { status, code, message } };
-}
-
-function ok<T>(value: T) {
-  return { ok: true as const, value };
-}
 
 /** Matches NUMERIC(18,3) for quantities and NUMERIC(18,4) for unit cost. */
 function withinScale(value: number, places: number): boolean {

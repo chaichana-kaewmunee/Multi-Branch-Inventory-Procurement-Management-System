@@ -2,7 +2,7 @@ import { and, count, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { auditService } from './audit.js';
 import { CounterService } from './counter.js';
-import { fail, ok, type Result } from '../catalog/service.js';
+import { fail, ok, type Result } from '../shared/result.js';
 import { milliUnitsToDecimal, parseMilliUnits } from './quantity.js';
 
 export type StockCountRow = typeof schema.stockCounts.$inferSelect;
@@ -145,8 +145,11 @@ export async function recordStockCountItems(
     const validatedItems: Array<{ productId: string; formatted: string }> = [];
     for (const item of itemsInput) {
       const rawQty = String(item.countedQuantity).trim();
-      if (!/^\d+(\.\d{1,3})?$/.test(rawQty)) {
-        return fail(400, 'VALIDATION_ERROR', 'countedQuantity must be a non-negative decimal with up to 3 places');
+      let formatted: string;
+      try {
+        formatted = milliUnitsToDecimal(parseMilliUnits(rawQty));
+      } catch {
+        return fail(400, 'VALIDATION_ERROR', 'countedQuantity must fit NUMERIC(18,3) and have up to 3 decimal places');
       }
       const [prod] = await tx
         .select({ id: schema.products.id, status: schema.products.status })
@@ -155,7 +158,7 @@ export async function recordStockCountItems(
         .limit(1);
       if (!prod) return fail(404, 'NOT_FOUND', `Product ${item.productId} not found`);
       if (prod.status !== 'active') return fail(409, 'CONFLICT', `Product ${item.productId} is inactive`);
-      validatedItems.push({ productId: item.productId, formatted: milliUnitsToDecimal(parseMilliUnits(rawQty)) });
+      validatedItems.push({ productId: item.productId, formatted });
     }
 
     for (const { productId, formatted } of validatedItems) {

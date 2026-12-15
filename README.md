@@ -12,7 +12,7 @@ Full-stack multi-tenant (multi-organization, multi-branch) inventory and procure
 - **Procurement & Warehouse Workflows:**
   - **Purchase Orders (PO):** `draft → submitted → approved → partially_received → fully_received / cancelled`
   - **Goods Receipts (GRN):** `recorded → posted / cancelled` with idempotency keys & over-receiving guards
-  - **Stock Transfers:** `draft → dispatched → received / cancelled` with destination branch authorization
+  - **Stock Transfers:** `draft → dispatched → received / cancelled`; source-branch access is required to create/dispatch, and destination-branch access is required to receive
   - **Stock Adjustments:** `draft → posted` with Separation of Duties (creator cannot self-post)
   - **Stock Counts:** `draft → counting → submitted → reconciled / cancelled`
 - **Insights, Audit & Print/Export:** Executive Dashboard, 6 branch-scoped operational reports + CSV export, Audit Trail Viewer (`/audit-logs`), Role & Branch Access UI (`/settings/access`), and Print/PDF document detail drawers.

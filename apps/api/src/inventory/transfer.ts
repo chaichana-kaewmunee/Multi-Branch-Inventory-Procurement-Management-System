@@ -34,7 +34,7 @@ export class TransferService {
       try {
         milli = parseMilliUnits(item.quantity);
       } catch {
-        throw new TransferError(400, 'VALIDATION_ERROR', 'Transfer item quantity must be positive');
+        throw new TransferError(400, 'VALIDATION_ERROR', 'Transfer quantity must fit NUMERIC(18,3) and have up to 3 decimal places');
       }
       if (milli <= 0n) {
         throw new TransferError(400, 'VALIDATION_ERROR', 'Transfer item quantity must be positive');
@@ -61,7 +61,7 @@ export class TransferService {
 
       const productIds = [...new Set(data.items.map((i) => i.productId))];
       const foundProducts = await tx
-        .select({ id: schema.products.id, status: schema.products.status })
+        .select({ id: schema.products.id, status: schema.products.status, unitId: schema.products.unitId })
         .from(schema.products)
         .where(and(eq(schema.products.organizationId, organizationId), inArray(schema.products.id, productIds)));
       if (foundProducts.length !== productIds.length) {
@@ -70,7 +70,6 @@ export class TransferService {
       if (foundProducts.some((p) => p.status !== 'active')) {
         throw new TransferError(409, 'CONFLICT', 'One or more products are inactive');
       }
-
       // Validate tenant ownership of every unitId (F22)
       const unitIds = [...new Set(data.items.map((i) => i.unitId))];
       const foundUnits = await tx
@@ -79,6 +78,11 @@ export class TransferService {
         .where(and(eq(schema.productUnits.organizationId, organizationId), inArray(schema.productUnits.id, unitIds)));
       if (foundUnits.length !== unitIds.length) {
         throw new TransferError(404, 'NOT_FOUND', 'Unit not found');
+      }
+
+      const productById = new Map(foundProducts.map((product) => [product.id, product]));
+      if (data.items.some((item) => productById.get(item.productId)?.unitId !== item.unitId)) {
+        throw new TransferError(400, 'UNIT_MISMATCH', 'Transfer unit must match the product unit');
       }
 
       const [transfer] = await tx.insert(schema.stockTransfers).values({

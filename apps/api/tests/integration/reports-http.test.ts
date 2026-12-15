@@ -23,6 +23,7 @@ let unitA: string;
 let productA: string;
 let productLow: string;
 let supplierA: string;
+let supplierB: string;
 
 async function roleId(name: string): Promise<string> {
   const [row] = await db.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.name, name));
@@ -122,10 +123,23 @@ beforeAll(async () => {
     .insert(schema.suppliers)
     .values({ organizationId: orgA, name: `Sup Rep ${run}`, isActive: true })
     .returning({ id: schema.suppliers.id });
+  const [supB] = await db
+    .insert(schema.suppliers)
+    .values({ organizationId: orgA, name: `Zulu Supplier ${run}`, isActive: true })
+    .returning({ id: schema.suppliers.id });
   supplierA = sup!.id;
+  supplierB = supB!.id;
 
   const seeder = await userWithRole('seed1', 'manager');
   const approver = await userWithRole('seed2', 'manager');
+  await db.insert(schema.purchaseOrders).values({
+    organizationId: orgA,
+    warehouseId: warehouseA,
+    supplierId: supplierB,
+    documentNo: `PO-CANCEL-${run}`,
+    status: 'cancelled',
+    createdBy: seeder.userId,
+  });
 
   await postStockMovement({
     organizationId: orgA,
@@ -228,9 +242,20 @@ describe('Reports, CSV export, and Audit HTTP', () => {
 
     const pur = await req('GET', '/api/v1/reports/purchase-summary', sAud, orgA);
     expect(pur.status).toBe(200);
-    const purBody = (await pur.json()) as { data: { items: Array<{ totalAmount: string; poCount: number }> } };
+    const purBody = (await pur.json()) as {
+      data: { items: Array<{ supplierId: string; totalAmount: string; poCount: number }>; total: number };
+    };
     expect(purBody.data.items[0]!.totalAmount).toBe('250.00');
     expect(purBody.data.items[0]!.poCount).toBe(1);
+    expect(purBody.data.total).toBe(2);
+    const secondPage = await req('GET', '/api/v1/reports/purchase-summary?page=2&limit=1', sAud, orgA);
+    const secondPageBody = (await secondPage.json()) as {
+      data: { items: Array<{ supplierId: string; totalAmount: string }>; total: number };
+    };
+    expect(secondPageBody.data.items).toHaveLength(1);
+    expect(secondPageBody.data.items[0]!.supplierId).toBe(supplierB);
+    expect(secondPageBody.data.items[0]!.totalAmount).toBe('0.00');
+    expect(secondPageBody.data.total).toBe(2);
 
     const aging = await req('GET', '/api/v1/reports/stock-aging', sAud, orgA);
     expect(aging.status).toBe(200);

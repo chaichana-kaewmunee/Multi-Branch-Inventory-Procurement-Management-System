@@ -6,21 +6,15 @@
 import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { AuditService } from '../inventory/audit.js';
+import { fail, ok, type Result, type ServiceError } from '../shared/result.js';
 
 const audit = new AuditService();
 
-export type CatalogError = { status: number; code: string; message: string };
-export type Result<T> = { ok: true; value: T } | { ok: false; error: CatalogError };
+export type CatalogError = ServiceError;
+export type { Result } from '../shared/result.js';
+export { fail, ok } from '../shared/result.js';
 export type ProductRow = typeof schema.products.$inferSelect;
 export type WarehouseRow = typeof schema.warehouses.$inferSelect;
-
-export function fail(status: number, code: string, message: string): { ok: false; error: CatalogError } {
-  return { ok: false, error: { status, code, message } };
-}
-
-export function ok<T>(value: T): { ok: true; value: T } {
-  return { ok: true, value };
-}
 
 /** Drizzle wraps driver errors; the Postgres SQLSTATE is on the cause chain. */
 function isUniqueViolation(err: unknown): boolean {

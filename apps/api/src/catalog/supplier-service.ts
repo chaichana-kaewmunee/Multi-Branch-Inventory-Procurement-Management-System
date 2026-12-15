@@ -11,7 +11,7 @@
 import { and, count, eq, inArray } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { AuditService } from '../inventory/audit.js';
-import type { Result } from './service.js';
+import { fail, ok, type Result } from '../shared/result.js';
 
 const audit = new AuditService();
 
@@ -19,14 +19,6 @@ export type SupplierRow = typeof schema.suppliers.$inferSelect;
 
 /** Purchase-order statuses that still count as open (docs/04-DATABASE.md §4). */
 export const OPEN_PO_STATUSES = ['draft', 'submitted', 'approved', 'partially_received'] as const;
-
-function fail(status: number, code: string, message: string) {
-  return { ok: false as const, error: { status, code, message } };
-}
-
-function ok<T>(value: T) {
-  return { ok: true as const, value };
-}
 
 /** Drizzle wraps driver errors; the Postgres SQLSTATE is on the cause chain. */
 function isUniqueViolation(err: unknown): boolean {

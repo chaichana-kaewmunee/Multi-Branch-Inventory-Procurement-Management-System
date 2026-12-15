@@ -160,3 +160,11 @@ For each ODR, reply with the number and either **accept the default**,
 - **Question:** Variants (size/color) in V1?
 - **Default:** Defer to V2; `products` stays flat.
 - **Status:** ACCEPTED (default confirmed by owner)
+
+## ODR-23 — Inter-branch transfer authorization
+- **Question:** Which branch scope is required for each transfer action?
+- **Default:** Source-branch access is required to create and dispatch a
+  transfer; destination-branch access is required to receive it. A source
+  branch user may initiate an outbound transfer to another branch, but only
+  a destination-branch user may complete receipt.
+- **Status:** ACCEPTED (confirmed by owner on 2026-12-15)

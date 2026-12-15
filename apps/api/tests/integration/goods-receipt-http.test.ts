@@ -304,4 +304,29 @@ describe('Goods Receipt HTTP', () => {
     expect(thirdPost.status).toBe(409);
     expect((await json(thirdPost)).error?.code).toBe('INVALID_STATE_TRANSITION');
   });
+
+  it('should reject a malformed cached idempotency response', async () => {
+    const sStaff = await userWithRole('staff', 'staff');
+    const sMgr = await userWithRole('mgr', 'manager');
+    const createRes = await req('POST', '/api/v1/goods-receipts', sStaff, orgA, {
+      poId,
+      warehouseId: warehouseA,
+      receivedDate: '2025-01-18',
+      items: [{ poItemId, receivedQuantity: '10', damagedQuantity: '0' }],
+    });
+    const grnData = await json(createRes);
+    const grnId = ((grnData.data as Record<string, unknown>).grn as { id: string }).id;
+    const key = `grn-invalid-cache-${crypto.randomUUID()}`;
+    await db.insert(schema.idempotencyKeys).values({
+      organizationId: orgA,
+      requestKey: key,
+      endpoint: `POST /api/v1/goods-receipts/${grnId}/post`,
+      responseCode: 200,
+      responseBody: '{',
+    });
+
+    const response = await req('POST', `/api/v1/goods-receipts/${grnId}/post`, sMgr, orgA, {}, { idempotencyKey: key });
+    expect(response.status).toBe(500);
+    expect((await json(response)).error?.code).toBe('INVALID_IDEMPOTENCY_RESPONSE');
+  });
 });

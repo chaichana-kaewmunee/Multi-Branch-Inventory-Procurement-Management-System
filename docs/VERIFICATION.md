@@ -4,21 +4,22 @@ This document is the source of truth for current test counts and verification pr
 
 | Evidence | Local / CI result | Scope |
 |---|---|---|
-| Unit tests | 53/53 passed | 7 Vitest files; local run |
-| Integration tests | 132/132 passed | 26 Vitest files, PostgreSQL 17; local run |
-| Playwright E2E | 6/6 passed (historical) | 5 spec files; not rerun for current working tree |
-| API/Web typecheck | Passed | Local run |
-| Lint | Passed | API and Web; local run |
-| Web production build | Passed | Local run |
-| Migration upgrade | 0015 applied | Existing local PostgreSQL 17 database; not a clean-database verification |
-| Dependency audit / GitHub Actions CI | Not rerun | Refer to historical release evidence only |
+| Unit tests | 56/56 passed | 8 Vitest files; local working-tree run |
+| Integration tests | 136/136 passed | 26 Vitest files, PostgreSQL 17; local working-tree run |
+| Playwright E2E | 6/6 passed | 5 spec files; local working-tree run against a disposable clean PostgreSQL 17 database; API used the database owner role |
+| API/Web typecheck | Passed | API typecheck and Web production build; local working-tree run |
+| Lint | Passed | API and Web; local working-tree run |
+| API/Web production build | Passed | Local working-tree run |
+| Clean migration | 15/15 journaled migrations applied | New disposable PostgreSQL 17 database; database removed after verification |
+| Dependency audit | Passed | `bun audit --audit-level=high`; 335 packages checked; no vulnerabilities found |
+| GitHub Actions CI | Passed on baseline commit only | Run `49523594064`; commit `e918ac15fbd4ab34280a2c249159a2c343d1c8e5`; does not include current uncommitted changes |
 
 ## Provenance
 
-- Baseline commit: `019264ddf4be0facffd3b015af28cd6026fa4527`; verification above was run against uncommitted changes after this commit.
+- Baseline commit: `e918ac15fbd4ab34280a2c249159a2c343d1c8e5`; verification above was run against uncommitted changes after this commit.
 - GitHub Actions workflow: `.github/workflows/ci.yml`
-- GitHub Actions run ID: none for the current working tree; local verification only.
-- Verification date: 2026-12-15
+- GitHub Actions run ID: `49523594064` on the baseline commit above; current working-tree changes have not been pushed to CI.
+- Verification date: 2026-12-16
 
 ## Update Rules
 

@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, inArray, lte, sql, type AnyColumn, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lte, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 
 /**
@@ -263,75 +263,60 @@ export async function getPurchaseSummaryReport(
   if (params.from) where.push(gte(schema.purchaseOrders.createdAt, new Date(params.from)));
   if (params.to) where.push(lte(schema.purchaseOrders.createdAt, new Date(params.to)));
 
-  const pos = await db
+  const filteredPos = db
     .select({
       id: schema.purchaseOrders.id,
       supplierId: schema.purchaseOrders.supplierId,
-      supplierName: schema.suppliers.name,
       status: schema.purchaseOrders.status,
     })
     .from(schema.purchaseOrders)
-    .innerJoin(schema.suppliers, eq(schema.purchaseOrders.supplierId, schema.suppliers.id))
-    .where(and(...where));
+    .innerJoin(
+      schema.suppliers,
+      and(
+        eq(schema.purchaseOrders.supplierId, schema.suppliers.id),
+        eq(schema.suppliers.organizationId, orgId),
+      ),
+    )
+    .where(and(...where))
+    .as('filtered_pos');
 
-  const poIds = pos.map((p) => p.id);
-  const poTotals = new Map<string, number>();
-  if (poIds.length > 0) {
-    const lineTotals = await db
-      .select({
-        purchaseOrderId: schema.purchaseOrderItems.purchaseOrderId,
-        amount: sql<string>`COALESCE(SUM(${schema.purchaseOrderItems.quantity} * ${schema.purchaseOrderItems.unitCost}), 0)`,
-      })
-      .from(schema.purchaseOrderItems)
-      .where(inArray(schema.purchaseOrderItems.purchaseOrderId, poIds))
-      .groupBy(schema.purchaseOrderItems.purchaseOrderId);
-    for (const l of lineTotals) {
-      poTotals.set(l.purchaseOrderId, Number(l.amount));
-    }
-  }
+  const lineTotals = db
+    .select({
+      purchaseOrderId: schema.purchaseOrderItems.purchaseOrderId,
+      amount: sql<string>`SUM(${schema.purchaseOrderItems.quantity} * ${schema.purchaseOrderItems.unitCost})`.as('amount'),
+    })
+    .from(schema.purchaseOrderItems)
+    .innerJoin(filteredPos, eq(schema.purchaseOrderItems.purchaseOrderId, filteredPos.id))
+    .groupBy(schema.purchaseOrderItems.purchaseOrderId)
+    .as('po_line_totals');
 
-  const bySupplier = new Map<
-    string,
-    {
-      supplierId: string;
-      supplierName: string;
-      poCount: number;
-      openPoCount: number;
-      receivedPoCount: number;
-      totalAmount: number;
-    }
-  >();
+  const [totalRow] = await db
+    .select({ total: count(sql`DISTINCT ${filteredPos.supplierId}`) })
+    .from(filteredPos);
 
-  for (const po of pos) {
-    const entry = bySupplier.get(po.supplierId) ?? {
-      supplierId: po.supplierId,
-      supplierName: po.supplierName,
-      poCount: 0,
-      openPoCount: 0,
-      receivedPoCount: 0,
-      totalAmount: 0,
-    };
-    entry.poCount += 1;
-    if (['draft', 'submitted', 'approved', 'partially_received'].includes(po.status)) {
-      entry.openPoCount += 1;
-    }
-    if (['partially_received', 'fully_received', 'closed'].includes(po.status)) {
-      entry.receivedPoCount += 1;
-    }
-    if (po.status !== 'cancelled' && po.status !== 'rejected') {
-      entry.totalAmount += poTotals.get(po.id) ?? 0;
-    }
-    bySupplier.set(po.supplierId, entry);
-  }
-
-  const all = Array.from(bySupplier.values()).map((s) => ({
-    ...s,
-    totalAmount: s.totalAmount.toFixed(2),
-  }));
+  const items = await db
+    .select({
+      supplierId: filteredPos.supplierId,
+      supplierName: schema.suppliers.name,
+      poCount: count(),
+      openPoCount: count(sql`CASE WHEN ${filteredPos.status} IN ('draft', 'submitted', 'approved', 'partially_received') THEN 1 END`),
+      receivedPoCount: count(sql`CASE WHEN ${filteredPos.status} IN ('partially_received', 'fully_received', 'closed') THEN 1 END`),
+      totalAmount: sql<string>`COALESCE(ROUND(SUM(CASE WHEN ${filteredPos.status} NOT IN ('cancelled', 'rejected') THEN COALESCE(${lineTotals.amount}, 0::numeric) ELSE 0::numeric END), 2), 0.00)::text`,
+    })
+    .from(filteredPos)
+    .innerJoin(
+      schema.suppliers,
+      eq(filteredPos.supplierId, schema.suppliers.id),
+    )
+    .leftJoin(lineTotals, eq(lineTotals.purchaseOrderId, filteredPos.id))
+    .groupBy(filteredPos.supplierId, schema.suppliers.name)
+    .orderBy(asc(schema.suppliers.name), asc(filteredPos.supplierId))
+    .limit(limit)
+    .offset(offset);
 
   return {
-    items: all.slice(offset, offset + limit),
-    total: all.length,
+    items,
+    total: totalRow?.total ?? 0,
     page,
     limit,
   };
@@ -382,22 +367,31 @@ export async function getStockAgingReport(
     .limit(limit)
     .offset(offset);
 
-  const lastInbound = await db
-    .select({
-      warehouseId: schema.stockMovements.warehouseId,
-      productId: schema.stockMovements.productId,
-      lastAt: sql<Date>`MAX(${schema.stockMovements.createdAt})`,
-    })
-    .from(schema.stockMovements)
-    .where(
-      and(
-        eq(schema.stockMovements.organizationId, orgId),
-        sql`${schema.stockMovements.quantity} > 0`,
-        lte(schema.stockMovements.createdAt, asOfDate),
-        scopeFilter(schema.stockMovements.warehouseId, scope),
-      ),
-    )
-    .groupBy(schema.stockMovements.warehouseId, schema.stockMovements.productId);
+  const pageKeys = balances.map((balance) =>
+    and(
+      eq(schema.stockMovements.warehouseId, balance.warehouseId),
+      eq(schema.stockMovements.productId, balance.productId),
+    ),
+  );
+  const lastInbound = pageKeys.length
+    ? await db
+        .select({
+          warehouseId: schema.stockMovements.warehouseId,
+          productId: schema.stockMovements.productId,
+          lastAt: sql<Date>`MAX(${schema.stockMovements.createdAt})`,
+        })
+        .from(schema.stockMovements)
+        .where(
+          and(
+            eq(schema.stockMovements.organizationId, orgId),
+            sql`${schema.stockMovements.quantity} > 0`,
+            lte(schema.stockMovements.createdAt, asOfDate),
+            scopeFilter(schema.stockMovements.warehouseId, scope),
+            or(...pageKeys),
+          ),
+        )
+        .groupBy(schema.stockMovements.warehouseId, schema.stockMovements.productId)
+    : [];
 
   const lastMap = new Map<string, Date>();
   for (const r of lastInbound) {
