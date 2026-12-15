@@ -184,7 +184,8 @@ describe('Goods Receipt HTTP', () => {
       where: and(eq(schema.stockBalances.productId, productA), eq(schema.stockBalances.warehouseId, warehouseA))
     });
     if (!balance) throw new Error('Stock balance not found');
-    expect(Number(balance.quantity)).toBe(50);
+    // Only good/sellable units (40) enter on-hand stock; damaged units (10) are excluded from sellable balance
+    expect(Number(balance.quantity)).toBe(40);
   });
 
   it('should reject over-receipt (BR-042)', async () => {
