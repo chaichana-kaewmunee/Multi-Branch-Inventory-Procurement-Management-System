@@ -24,14 +24,24 @@ List responses:
 
 Common error codes: `VALIDATION_ERROR` (422), `UNAUTHENTICATED` (401),
 `FORBIDDEN` (403), `NOT_FOUND` (404), `CONFLICT`/domain codes (409),
-`IDEMPOTENT_REPLAY` (200 with cached result), `RATE_LIMITED` (429),
-`INTERNAL_ERROR` (500).
+`IDEMPOTENCY_KEY_REUSED` (409), `RATE_LIMITED` (429), `INTERNAL_ERROR` (500).
 
 **Pagination:** `?page=1&limit=20` (limit ≤ 100), sorted by created_at DESC
 unless noted.
 
-**Idempotency:** all `POST .../post|submit|approve|dispatch|receive|cancel`
-endpoints accept `Idempotency-Key`; replays return the original result.
+**Idempotency:** workflow `POST` endpoints for posting, submitting, approving,
+rejecting, dispatching, receiving, reconciling, and cancelling accept an optional
+`Idempotency-Key` (maximum 200 characters). A retry with the same key and request
+returns the original result without repeating effects. Reusing the key for a
+different endpoint or request after a successful result is cached returns
+`IDEMPOTENCY_KEY_REUSED` (409). Without a key, ordinary state-transition checks
+apply. Only successful mutations are cached; validation, state-transition, and
+other domain failures do not consume the key and are evaluated again on retry.
+Transaction failures roll back both the mutation and the idempotency record, so
+a retry may be attempted.
+
+**Request limits:** JSON request bodies are limited to 1 MiB. Transfer creation
+accepts 1–100 line items.
 
 **Tenant context:** no endpoint accepts `organization_id`; the active
 organization comes from the session (`X-Active-Organization` header or session

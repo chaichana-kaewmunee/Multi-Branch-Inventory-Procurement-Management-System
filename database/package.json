@@ -8,6 +8,7 @@
   "scripts": {
     "generate": "drizzle-kit generate --config=drizzle.config.ts",
     "migrate": "bun run src/migrate.ts",
+    "migrate:test": "bun run src/migrate-test.ts",
     "studio": "drizzle-kit studio --config=drizzle.config.ts"
   },
   "dependencies": {

@@ -61,12 +61,13 @@ function req(
   s: S | null,
   org: string | null,
   body?: unknown,
-  opts: { csrf?: boolean } = {},
+  opts: { csrf?: boolean; idempotencyKey?: string } = {},
 ) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (s) headers.cookie = `sf_session=${s.token}`;
   if (s && opts.csrf !== false) headers['x-csrf-token'] = s.csrf;
   if (org) headers['x-active-organization'] = org;
+  if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
   return app.handle(
     new Request(`http://localhost${path}`, {
       method,
@@ -157,6 +158,39 @@ afterAll(async () => {
 });
 
 describe('purchase order create HTTP', () => {
+  it('replays successful lifecycle transitions and rejects key reuse across endpoints', async () => {
+    const creator = await userWithRole('mgr-idempotency-create', 'manager');
+    const approver = await userWithRole('mgr-idempotency-approve', 'manager');
+    const createRes = await req('POST', '/api/v1/purchase-orders', creator, orgA, validBody());
+    expect(createRes.status).toBe(201);
+    const purchaseOrderId = (await json(createRes)).data!.id as string;
+
+    const approveKey = `po-approve-${crypto.randomUUID()}`;
+    const approvePath = `/api/v1/purchase-orders/${purchaseOrderId}/approve`;
+    const rejectedApprove = await req('POST', approvePath, approver, orgA, undefined, { idempotencyKey: approveKey });
+    expect(rejectedApprove.status).toBe(409);
+    expect((await json(rejectedApprove)).error?.code).toBe('INVALID_STATE_TRANSITION');
+
+    const submitKey = `po-submit-${crypto.randomUUID()}`;
+    const submitPath = `/api/v1/purchase-orders/${purchaseOrderId}/submit`;
+    const submitRes = await req('POST', submitPath, creator, orgA, undefined, { idempotencyKey: submitKey });
+    expect(submitRes.status).toBe(200);
+    const submitted = await json(submitRes);
+    expect(submitted.data!.status).toBe('submitted');
+
+    const submitReplay = await req('POST', submitPath, creator, orgA, undefined, { idempotencyKey: submitKey });
+    expect(submitReplay.status).toBe(200);
+    expect((await json(submitReplay)).data!.id).toBe(submitted.data!.id);
+
+    const reusedKey = await req('POST', approvePath, approver, orgA, undefined, { idempotencyKey: submitKey });
+    expect(reusedKey.status).toBe(409);
+    expect((await json(reusedKey)).error?.code).toBe('IDEMPOTENCY_KEY_REUSED');
+
+    const approveRes = await req('POST', approvePath, approver, orgA, undefined, { idempotencyKey: approveKey });
+    expect(approveRes.status).toBe(200);
+    expect((await json(approveRes)).data!.status).toBe('approved');
+  });
+
   it('manager creates a PO: 201, PO-YYYY-NNNNNN number, draft, items, audit in the same request', async () => {
     const s = await userWithRole('mgr-ok', 'manager');
     const res = await req('POST', '/api/v1/purchase-orders', s, orgA, validBody());

@@ -5,6 +5,16 @@ import { auditService } from '../inventory/audit.js';
 import { InactiveProductError, InactiveWarehouseError, postStockMovement } from '../inventory/stock.js';
 import { milliUnitsToDecimal, parseMilliUnits } from '../inventory/quantity.js';
 import { fail, ok, type Result } from '../shared/result.js';
+import {
+  createIdempotencyContext,
+  getIdempotencyReplay,
+  IdempotencyError,
+  IdempotencyRaceError,
+  parseCachedRow,
+  resolveIdempotencyRace,
+  saveIdempotencyResponse,
+  type IdempotencyContext,
+} from '../idempotency.js';
 
 export type GoodsReceiptRow = typeof schema.goodsReceipts.$inferSelect;
 export type GoodsReceiptItemRow = typeof schema.goodsReceiptItems.$inferSelect;
@@ -172,10 +182,13 @@ export async function postGoodsReceipt(
   orgId: string,
   userId: string,
   grnId: string,
-  idempotencyKey?: string,
+  idempotencyKey?: string | IdempotencyContext,
 ): Promise<Result<GoodsReceiptRow>> {
   const db = getDb();
   const endpoint = `POST /api/v1/goods-receipts/${grnId}/post`;
+  const idempotency = typeof idempotencyKey === 'string'
+    ? createIdempotencyContext(idempotencyKey, endpoint)
+    : idempotencyKey;
 
   try {
     return await db.transaction(async (tx) => {
@@ -185,26 +198,8 @@ export async function postGoodsReceipt(
       .for('update');
     if (!grn) return fail(404, 'NOT_FOUND', 'GRN not found');
 
-    // 2. Check idempotency key (SEC-12 / SEC-13)
-    if (idempotencyKey) {
-      const [existingKey] = await tx.select().from(schema.idempotencyKeys)
-        .where(and(
-          eq(schema.idempotencyKeys.organizationId, orgId),
-          eq(schema.idempotencyKeys.requestKey, idempotencyKey),
-        ));
-      if (existingKey) {
-        if (existingKey.endpoint !== endpoint) {
-          return fail(409, 'IDEMPOTENCY_KEY_REUSED', 'Idempotency-Key has already been used for another request');
-        }
-        if (existingKey.responseBody) {
-          const cachedReceipt = parsePostedGoodsReceipt(existingKey.responseBody);
-          if (!cachedReceipt || cachedReceipt.id !== grnId || cachedReceipt.organizationId !== orgId) {
-            return fail(500, 'INVALID_IDEMPOTENCY_RESPONSE', 'Stored idempotency response is invalid');
-          }
-          return ok(cachedReceipt);
-        }
-      }
-    }
+    const cachedReceipt = await getIdempotencyReplay(tx, orgId, idempotency, parsePostedGoodsReceipt);
+    if (cachedReceipt) return ok(cachedReceipt);
 
     if (grn.status !== 'recorded') return fail(409, 'INVALID_STATE_TRANSITION', 'Only recorded GRNs can be posted');
 
@@ -301,19 +296,22 @@ export async function postGoodsReceipt(
 
     if (!postedGrn) return fail(500, 'INTERNAL_ERROR', 'Failed to post GRN');
 
-    if (idempotencyKey) {
-      await tx.insert(schema.idempotencyKeys).values({
-        organizationId: orgId,
-        requestKey: idempotencyKey,
-        endpoint,
-        responseCode: 200,
-        responseBody: JSON.stringify(postedGrn),
-      });
-    }
+    await saveIdempotencyResponse(tx, orgId, idempotency, postedGrn);
 
     return ok(postedGrn);
   });
   } catch (err) {
+    if (err instanceof IdempotencyRaceError && idempotency) {
+      try {
+        return ok(await resolveIdempotencyRace(orgId, idempotency, parsePostedGoodsReceipt));
+      } catch (raceError) {
+        if (raceError instanceof IdempotencyError) {
+          return fail(raceError.status, raceError.code, raceError.message);
+        }
+        throw raceError;
+      }
+    }
+    if (err instanceof IdempotencyError) return fail(err.status, err.code, err.message);
     if (err instanceof InactiveProductError || err instanceof InactiveWarehouseError) {
       return fail(409, 'CONFLICT', err.message);
     }
@@ -371,13 +369,23 @@ export async function cancelGoodsReceipt(
   orgId: string,
   userId: string,
   grnId: string,
+  idempotency?: IdempotencyContext,
 ): Promise<Result<GoodsReceiptRow>> {
   const db = getDb();
-  return db.transaction(async (tx) => {
+  const context = idempotency ?? undefined;
+  try {
+    return await db.transaction(async (tx) => {
     const [grn] = await tx.select().from(schema.goodsReceipts)
       .where(and(eq(schema.goodsReceipts.id, grnId), eq(schema.goodsReceipts.organizationId, orgId)))
       .for('update');
     if (!grn) return fail(404, 'NOT_FOUND', 'GRN not found');
+    const cached = await getIdempotencyReplay(
+      tx,
+      orgId,
+      context,
+      (body) => parseCachedRow<GoodsReceiptRow>(body, orgId),
+    );
+    if (cached) return ok(cached);
     if (grn.status !== 'recorded') return fail(409, 'INVALID_STATE_TRANSITION', 'Only recorded GRNs can be cancelled');
     
     const [cancelledGrn] = await tx.update(schema.goodsReceipts)
@@ -395,6 +403,25 @@ export async function cancelGoodsReceipt(
     }, tx);
 
     if (!cancelledGrn) return fail(500, 'INTERNAL_ERROR', 'Failed to cancel GRN');
+    await saveIdempotencyResponse(tx, orgId, context, cancelledGrn);
     return ok(cancelledGrn);
   });
+  } catch (err) {
+    if (err instanceof IdempotencyRaceError && context) {
+      try {
+        return ok(await resolveIdempotencyRace(
+          orgId,
+          context,
+          (body) => parseCachedRow<GoodsReceiptRow>(body, orgId),
+        ));
+      } catch (raceError) {
+        if (raceError instanceof IdempotencyError) {
+          return fail(raceError.status, raceError.code, raceError.message);
+        }
+        throw raceError;
+      }
+    }
+    if (err instanceof IdempotencyError) return fail(err.status, err.code, err.message);
+    throw err;
+  }
 }

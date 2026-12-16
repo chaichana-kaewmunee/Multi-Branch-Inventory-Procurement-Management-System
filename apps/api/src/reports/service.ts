@@ -60,7 +60,7 @@ export async function getDashboardReport(orgId: string, scope: WarehouseScope, l
     );
 
   const [stockSum] = await db
-    .select({ total: sql<string>`COALESCE(SUM(${schema.stockBalances.quantity}), 0)` })
+    .select({ total: sql<string>`ROUND(COALESCE(SUM(${schema.stockBalances.quantity}), 0), 3)::text` })
     .from(schema.stockBalances)
     .where(and(eq(schema.stockBalances.organizationId, orgId), scopeFilter(schema.stockBalances.warehouseId, scope)));
 
@@ -111,7 +111,7 @@ export async function getDashboardReport(orgId: string, scope: WarehouseScope, l
   return {
     activeProducts: prodCount?.count ?? 0,
     activeWarehouses: whCount?.count ?? 0,
-    totalStockUnits: Number(stockSum?.total ?? '0').toFixed(3),
+    totalStockUnits: stockSum?.total ?? '0.000',
     openPurchaseOrders: openPoCount?.count ?? 0,
     pendingTransfers: pendingTrfCount?.count ?? 0,
     lowStockItems: lowStock?.count ?? 0,

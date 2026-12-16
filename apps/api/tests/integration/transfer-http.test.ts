@@ -53,11 +53,19 @@ async function userWithRole(tag: string, roleName: string, accessBranchId = bran
 
 type S = { userId: string; token: string; csrf: string };
 
-function req(method: string, path: string, s: S, org: string | null, body?: unknown) {
+function req(
+  method: string,
+  path: string,
+  s: S,
+  org: string | null,
+  body?: unknown,
+  opts: { idempotencyKey?: string } = {},
+) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   headers.cookie = `sf_session=${s.token}`;
   headers['x-csrf-token'] = s.csrf;
   if (org) headers['x-active-organization'] = org;
+  if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
   return app.handle(
     new Request(`http://localhost${path}`, {
       method,
@@ -166,6 +174,30 @@ afterAll(async () => {
 });
 
 describe('Stock Transfer HTTP', () => {
+  it('rejects overlong quantity strings at the request boundary', async () => {
+    const s = await userWithRole('mgr-long-quantity', 'manager');
+    const productId = await makeProduct('long-quantity');
+    const res = await req('POST', '/inventory/transfers', s, orgA, {
+      sourceWarehouseId: whSource,
+      destinationWarehouseId: whDest,
+      items: [{ productId, quantity: `${'0'.repeat(19)}1`, unitId: unitA }],
+    });
+
+    expect(res.status).toBe(422);
+  });
+
+  it('limits transfer requests to 100 items', async () => {
+    const s = await userWithRole('mgr-max-items', 'manager');
+    const productId = await makeProduct('max-items');
+    const res = await req('POST', '/inventory/transfers', s, orgA, {
+      sourceWarehouseId: whSource,
+      destinationWarehouseId: whDest,
+      items: Array.from({ length: 101 }, () => ({ productId, quantity: '1', unitId: unitA })),
+    });
+
+    expect(res.status).toBe(422);
+  });
+
   it('manager creates a draft transfer without touching stock', async () => {
     const s = await userWithRole('mgr-draft', 'manager');
     const productId = await makeProduct('draft');
@@ -208,17 +240,26 @@ describe('Stock Transfer HTTP', () => {
     await seedStock(whSource, productId, '10');
     const transferId = await createDraft(s, productId, '4');
 
-    const dispatchRes = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA);
+    const dispatchKey = `transfer-dispatch-${crypto.randomUUID()}`;
+    const dispatchRes = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA, undefined, { idempotencyKey: dispatchKey });
     expect(dispatchRes.status).toBe(200);
     const dispatched = await json(dispatchRes);
     expect(dispatched.data!.status).toBe('dispatched');
     expect(String(dispatched.data!.documentNo)).toMatch(/^TRF-\d{4}-\d{5}$/);
+    const replayDispatch = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA, undefined, { idempotencyKey: dispatchKey });
+    expect(replayDispatch.status).toBe(200);
+    expect((await json(replayDispatch)).data!.id).toBe(dispatched.data!.id);
     expect(await balanceOf(whSource, productId)).toBe('6.000');
     expect(await balanceOf(whDest, productId)).toBeUndefined();
 
-    const receiveRes = await req('POST', `/inventory/transfers/${transferId}/receive`, s, orgA);
+    const receiveKey = `transfer-receive-${crypto.randomUUID()}`;
+    const receiveRes = await req('POST', `/inventory/transfers/${transferId}/receive`, s, orgA, undefined, { idempotencyKey: receiveKey });
     expect(receiveRes.status).toBe(200);
-    expect((await json(receiveRes)).data!.status).toBe('received');
+    const received = await json(receiveRes);
+    expect(received.data!.status).toBe('received');
+    const replayReceive = await req('POST', `/inventory/transfers/${transferId}/receive`, s, orgA, undefined, { idempotencyKey: receiveKey });
+    expect(replayReceive.status).toBe(200);
+    expect((await json(replayReceive)).data!.id).toBe(received.data!.id);
     expect(await balanceOf(whSource, productId)).toBe('6.000');
     expect(await balanceOf(whDest, productId)).toBe('4.000');
 
@@ -354,9 +395,14 @@ describe('Stock Transfer HTTP', () => {
     await seedStock(whSource, productId, '10');
     const transferId = await createDraft(s, productId, '4');
 
-    const cancelRes = await req('POST', `/inventory/transfers/${transferId}/cancel`, s, orgA);
+    const cancelKey = `transfer-cancel-${crypto.randomUUID()}`;
+    const cancelRes = await req('POST', `/inventory/transfers/${transferId}/cancel`, s, orgA, undefined, { idempotencyKey: cancelKey });
     expect(cancelRes.status).toBe(200);
-    expect((await json(cancelRes)).data!.status).toBe('cancelled');
+    const cancelled = await json(cancelRes);
+    expect(cancelled.data!.status).toBe('cancelled');
+    const cancelReplay = await req('POST', `/inventory/transfers/${transferId}/cancel`, s, orgA, undefined, { idempotencyKey: cancelKey });
+    expect(cancelReplay.status).toBe(200);
+    expect((await json(cancelReplay)).data!.id).toBe(cancelled.data!.id);
 
     const dispatchRes = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA);
     expect(dispatchRes.status).toBe(400);

@@ -4,6 +4,10 @@ import { InsufficientStockError } from '../inventory/stock.js';
 import { authorize, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
 import { requireSession } from '../routes/auth.js';
 import { eq, and } from 'drizzle-orm';
+import { idempotencyContextFromRequest, IdempotencyError } from '../idempotency.js';
+
+const uuid = t.String({ format: 'uuid' });
+const quantity = t.String({ maxLength: 19, pattern: '^[0-9]+(\\.[0-9]{1,3})?$' });
 
 function logTransferError(
   action: string,
@@ -75,16 +79,19 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
     }
   }, {
     body: t.Object({
-      sourceWarehouseId: t.String(),
-      destinationWarehouseId: t.String(),
-      items: t.Array(t.Object({
-        productId: t.String(),
-        quantity: t.String(),
-        unitId: t.String(),
-      })),
+      sourceWarehouseId: uuid,
+      destinationWarehouseId: uuid,
+      items: t.Array(
+        t.Object({
+          productId: uuid,
+          quantity,
+          unitId: uuid,
+        }),
+        { minItems: 1, maxItems: 100 },
+      ),
     }),
   })
-  .post('/:id/dispatch', async ({ params, session, set }) => {
+  .post('/:id/dispatch', async ({ params, request, session, set }) => {
     if (!session) return;
     const branchId = session.activeOrganizationId
       ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
@@ -99,11 +106,20 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       set.status = 403;
       return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
     }
+    const idempotency = idempotencyContextFromRequest(request);
+    if ('error' in idempotency) {
+      set.status = 422;
+      return { success: false, error: { code: 'VALIDATION_ERROR', message: 'Idempotency-Key must be at most 200 characters' } };
+    }
     try {
-      const transfer = await TransferService.dispatch(params.id, session.userId, session.activeOrganizationId!);
+      const transfer = await TransferService.dispatch(params.id, session.userId, session.activeOrganizationId!, idempotency.context);
       return { success: true, data: transfer };
     } catch (e: unknown) {
       logTransferError('dispatch', { transferId: params.id, userId: session.userId, orgId: session.activeOrganizationId }, e);
+      if (e instanceof IdempotencyError) {
+        set.status = e.status;
+        return { success: false, error: { code: e.code, message: e.message } };
+      }
       if (e instanceof TransferError) {
         set.status = e.status;
         return { success: false, error: { code: e.code, message: e.message } };
@@ -115,7 +131,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       throw e;
     }
   })
-  .post('/:id/receive', async ({ params, session, set }) => {
+  .post('/:id/receive', async ({ params, request, session, set }) => {
     if (!session) return;
     let branchId: string | undefined;
     if (session.activeOrganizationId) {
@@ -138,11 +154,20 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       set.status = 403;
       return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
     }
+    const idempotency = idempotencyContextFromRequest(request);
+    if ('error' in idempotency) {
+      set.status = 422;
+      return { success: false, error: { code: 'VALIDATION_ERROR', message: 'Idempotency-Key must be at most 200 characters' } };
+    }
     try {
-      const transfer = await TransferService.receive(params.id, session.userId, session.activeOrganizationId!);
+      const transfer = await TransferService.receive(params.id, session.userId, session.activeOrganizationId!, idempotency.context);
       return { success: true, data: transfer };
     } catch (e: unknown) {
       logTransferError('receive', { transferId: params.id, userId: session.userId, orgId: session.activeOrganizationId }, e);
+      if (e instanceof IdempotencyError) {
+        set.status = e.status;
+        return { success: false, error: { code: e.code, message: e.message } };
+      }
       if (e instanceof TransferError) {
         set.status = e.status;
         return { success: false, error: { code: e.code, message: e.message } };
@@ -154,7 +179,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       throw e;
     }
   })
-  .post('/:id/cancel', async ({ params, session, set }) => {
+  .post('/:id/cancel', async ({ params, request, session, set }) => {
     if (!session) return;
     const branchId = session.activeOrganizationId
       ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
@@ -169,11 +194,20 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       set.status = 403;
       return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
     }
+    const idempotency = idempotencyContextFromRequest(request);
+    if ('error' in idempotency) {
+      set.status = 422;
+      return { success: false, error: { code: 'VALIDATION_ERROR', message: 'Idempotency-Key must be at most 200 characters' } };
+    }
     try {
-      const transfer = await TransferService.cancel(params.id, session.userId, session.activeOrganizationId!);
+      const transfer = await TransferService.cancel(params.id, session.userId, session.activeOrganizationId!, idempotency.context);
       return { success: true, data: transfer };
     } catch (e: unknown) {
       logTransferError('cancel', { transferId: params.id, userId: session.userId, orgId: session.activeOrganizationId }, e);
+      if (e instanceof IdempotencyError) {
+        set.status = e.status;
+        return { success: false, error: { code: e.code, message: e.message } };
+      }
       if (e instanceof TransferError) {
         set.status = e.status;
         return { success: false, error: { code: e.code, message: e.message } };

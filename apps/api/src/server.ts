@@ -68,7 +68,7 @@ const app = new Elysia()
   .use(cors({
     origin: env.corsOrigins,
     credentials: true,
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Active-Organization', 'X-Request-Id'],
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Active-Organization', 'X-Request-Id', 'Idempotency-Key'],
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   }))
   .use(observability())
@@ -113,7 +113,7 @@ const app = new Elysia()
 // Ensure the shared database client exists at boot; failures surface immediately.
 getDb();
 
-const server = app.listen({ port: env.port });
+const server = app.listen({ port: env.port, maxRequestBodySize: 1024 * 1024 });
 
 console.log(`[api] listening on port ${env.port}`);
 

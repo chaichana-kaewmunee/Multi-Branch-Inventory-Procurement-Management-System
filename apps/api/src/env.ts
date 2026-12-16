@@ -7,7 +7,9 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { parseConfig } from './config.js';
 
-// .env lives at the monorepo root (this file is apps/api/src/env.ts)
-dotenv.config({ path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../.env') });
+if (process.env.STOCKFLOW_TEST_DATABASE !== '1') {
+  // .env lives at the monorepo root (this file is apps/api/src/env.ts)
+  dotenv.config({ path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../.env') });
+}
 
 export const env = parseConfig(process.env);

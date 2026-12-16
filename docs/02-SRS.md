@@ -74,7 +74,7 @@ Requirement IDs are referenced from the testing strategy and phase gates.
 | ----- | --------------------------------------------------------------------------- |
 | FR-601| Adjustments are documents with draft → submitted → approved → posted flow. |
 | FR-602| Posting applies the delta to balance + ledger atomically.                   |
-| FR-603| Posting is idempotent (Idempotency-Key header); re-posting is rejected.     |
+| FR-603| Posting accepts an Idempotency-Key; same-key retries return the original result without repeating effects. |
 | FR-604| Creator cannot approve their own adjustment (self-approval blocked).       |
 
 ### 1.7 Procurement — Purchase Orders (P1)
@@ -170,8 +170,7 @@ Requirement IDs are referenced from the testing strategy and phase gates.
 | NFR-02| Ledger-derived balance == stored balance after every test scenario (SQL check). |
 | NFR-03| p95 API latency ≤ 500 ms for list endpoints on 100k-row dataset (local).       |
 | NFR-04| TypeScript `tsc --noEmit` strict passes with zero errors in CI.                 |
-| NFR-05| Duplicate submit of any posting endpoint (same Idempotency-Key) creates exactly
-           one ledger effect.                                                          |
+| NFR-05| Duplicate successful workflow mutations with the same Idempotency-Key return the original result and create no duplicate effects; rejected requests remain retryable. |
 | NFR-06| All security test cases in 08-SECURITY.md §6 pass.                               |
 
 ---

@@ -3,6 +3,14 @@ import { eq, and, inArray } from 'drizzle-orm';
 import { CounterService } from './counter.js';
 import { AuditService } from './audit.js';
 import { postStockMovement } from './stock.js';
+import {
+  getIdempotencyReplay,
+  IdempotencyRaceError,
+  parseCachedRow,
+  resolveIdempotencyRace,
+  saveIdempotencyResponse,
+  type IdempotencyContext,
+} from '../idempotency.js';
 
 const audit = new AuditService();
 
@@ -70,9 +78,10 @@ export class AdjustmentService {
     });
   }
 
-  static async post(id: string, userId: string, organizationId: string) {
+  static async post(id: string, userId: string, organizationId: string, idempotency?: IdempotencyContext) {
     const db = getDb();
-    return await db.transaction(async (tx) => {
+    try {
+      return await db.transaction(async (tx) => {
       const [adj] = await tx
         .select()
         .from(schema.inventoryAdjustments)
@@ -80,6 +89,13 @@ export class AdjustmentService {
         .limit(1)
         .for('update');
       if (!adj) throw new Error('Adjustment not found');
+      const cached = await getIdempotencyReplay(
+        tx,
+        organizationId,
+        idempotency,
+        (body) => parseCachedRow<typeof schema.inventoryAdjustments.$inferSelect>(body, organizationId),
+      );
+      if (cached) return cached;
       if (adj.status !== 'draft') throw new Error('Adjustment is already posted or cancelled');
       if (adj.createdBy === userId) throw new Error('Creator cannot post their own adjustment');
 
@@ -107,6 +123,7 @@ export class AdjustmentService {
         .set({ status: 'posted', documentNo: docNo, approvedBy: userId, postedAt: new Date() })
         .where(eq(schema.inventoryAdjustments.id, id))
         .returning();
+      if (!updatedAdj) throw new Error('Failed to post adjustment');
 
       await audit.log({
         organizationId,
@@ -117,7 +134,18 @@ export class AdjustmentService {
         metadata: { documentNo: docNo },
       }, tx);
 
+      await saveIdempotencyResponse(tx, organizationId, idempotency, updatedAdj);
       return updatedAdj;
-    });
+      });
+    } catch (error) {
+      if (error instanceof IdempotencyRaceError && idempotency) {
+        return resolveIdempotencyRace(
+          organizationId,
+          idempotency,
+          (body) => parseCachedRow<typeof schema.inventoryAdjustments.$inferSelect>(body, organizationId),
+        );
+      }
+      throw error;
+    }
   }
 }

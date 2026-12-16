@@ -1,0 +1,51 @@
+name: stockflow-test-${STOCKFLOW_TEST_INSTANCE:?STOCKFLOW_TEST_INSTANCE must be set}
+
+services:
+  test-db:
+    image: postgres:17
+    container_name: stockflow-test-db-${STOCKFLOW_TEST_INSTANCE:?STOCKFLOW_TEST_INSTANCE must be set}
+    restart: "no"
+    environment:
+      POSTGRES_USER: stockflow_test
+      POSTGRES_PASSWORD: ${STOCKFLOW_TEST_DB_PASSWORD:?STOCKFLOW_TEST_DB_PASSWORD must be set}
+      POSTGRES_DB: stockflow_test
+    volumes:
+      - test-data:/var/lib/postgresql/data
+    labels:
+      com.stockflow.test.instance: ${STOCKFLOW_TEST_INSTANCE:?STOCKFLOW_TEST_INSTANCE must be set}
+      com.stockflow.test.confirmation: ${STOCKFLOW_TEST_DATABASE_CONFIRM:?STOCKFLOW_TEST_DATABASE_CONFIRM must be set}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks:
+      - test-network
+
+  test-runner:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.test-runner
+    profiles:
+      - test-runner
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      STOCKFLOW_TEST_DATABASE: "1"
+      STOCKFLOW_TEST_DATABASE_CONFIRM: ${STOCKFLOW_TEST_DATABASE_CONFIRM:?STOCKFLOW_TEST_DATABASE_CONFIRM must be set}
+      STOCKFLOW_TEST_INSTANCE: ${STOCKFLOW_TEST_INSTANCE:?STOCKFLOW_TEST_INSTANCE must be set}
+      STOCKFLOW_TEST_EXPECTED_IDENTITY: "stockflow_test|stockflow_test|5432|stockflow-test-${STOCKFLOW_TEST_INSTANCE:?STOCKFLOW_TEST_INSTANCE must be set}"
+      STOCKFLOW_TEST_DATABASE_URL: "postgresql://stockflow_test:${STOCKFLOW_TEST_DB_PASSWORD:?STOCKFLOW_TEST_DB_PASSWORD must be set}@test-db:5432/stockflow_test?application_name=stockflow-test-${STOCKFLOW_TEST_INSTANCE:?STOCKFLOW_TEST_INSTANCE must be set}"
+    networks:
+      - test-network
+
+networks:
+  test-network:
+    internal: true
+
+volumes:
+  test-data:
+    name: stockflow-test-data-${STOCKFLOW_TEST_INSTANCE:?STOCKFLOW_TEST_INSTANCE must be set}

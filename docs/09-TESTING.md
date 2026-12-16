@@ -49,6 +49,79 @@ semantics*. Therefore:
 
 ## 4. Integration Tests (API + PostgreSQL)
 
+### 4.0 Isolated PostgreSQL setup (Windows PowerShell)
+
+The integration suite uses a dedicated test database. Do not point it at the
+development or production Compose database. PostgreSQL has no published host
+port; the test runner joins its internal Docker network and reaches the database
+as `test-db:5432`. In a fresh PowerShell session, prepare a unique instance
+and random password without printing the password:
+
+```powershell
+$env:STOCKFLOW_TEST_INSTANCE = 'test-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+$bytes = New-Object byte[] 32
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+$rng.Dispose()
+$env:STOCKFLOW_TEST_DB_PASSWORD = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+$env:STOCKFLOW_TEST_DATABASE_CONFIRM = 'I_ACCEPT_DISPOSABLE_STOCKFLOW_TEST_DB'
+```
+
+Use the wrapper for all test Compose operations:
+
+```powershell
+.\scripts\test-database-compose.ps1 -Action Config
+.\scripts\test-database-compose.ps1 -Action Start
+.\scripts\test-database-compose.ps1 -Action Migrate
+.\scripts\test-database-compose.ps1 -Action Test
+.\scripts\test-database-compose.ps1 -Action Stop
+```
+
+The wrapper always supplies `--env-file docker-compose.test.env` and the
+expected `--project-name`. PowerShell process variables take precedence over
+the explicit Compose env file; that file is intentionally empty. Supplying
+`--env-file` prevents Compose from loading the repository-root `.env`.
+Compose project-name precedence is CLI `--project-name`, then
+`COMPOSE_PROJECT_NAME`, then the Compose `name`, then the project directory.
+The Compose file's required `name` includes the instance ID as a safe default;
+the wrapper passes the same exact name as the highest-precedence CLI value.
+Do not invoke test Compose commands with a different project-name override.
+
+`Migrate` and `Test` build and run a disposable Bun runner container on the
+internal network. Compose injects the test URL and expected identity into that
+container only; the database URL is not needed in the host PowerShell
+environment. The runner has no published ports or external network. Image
+builds may fetch the Bun base image and locked packages; that build-time
+network access is separate from the runner's internal-only runtime network.
+Integration setup creates a `NOLOGIN` `api_user` role with `USAGE` on `public`
+and `SELECT`/`INSERT` on `audit_logs` for the FR-1202 permission test. It does
+not create an API password or use this role for application connections.
+
+For instance `test-ab12cd34ef56`, the exact cleanup targets are project
+`stockflow-test-test-ab12cd34ef56` and volume
+`stockflow-test-data-test-ab12cd34ef56`. The Stop action displays both names
+and requires typing both before it runs `down --volumes`; it never uses
+`--remove-orphans`. Start refuses a previously registered instance ID, an
+existing project container, volume, or network. `Migrate` and `Test` require
+the registered database container to be healthy. The non-secret instance
+registry is stored under `%LOCALAPPDATA%\StockFlow`. Before either operation,
+the wrapper also confirms the DB has no published ports and is attached only
+to its instance's internal network.
+
+The PowerShell process environment overrides values in the explicit Compose
+env file; the wrapper rejects any non-comment content in that file and checks
+all host-provided Compose-required values before invoking Compose. The
+migration and Vitest guards use only the explicit runner-only
+`STOCKFLOW_TEST_DATABASE_URL`, never generic `DATABASE_URL` as a fallback. The
+instance ID must be fresh for each setup.
+
+`Migrate` invokes the dedicated `bun run db:migrate:test` entry point inside
+the runner with the confirmation, instance, explicit test URL, and matching
+expected identity. It validates the connected database, role, server port, and
+application name before migration metadata or schema changes, and never loads
+root `.env`. The normal `bun run db:migrate` path remains unchanged for
+development and deployment.
+
 ### 4.1 Inventory core
 - Receive 10 → balance +10, one movement `receipt`.
 - Adjustment −5 → balance −5, movement `adjustment_decrease`.

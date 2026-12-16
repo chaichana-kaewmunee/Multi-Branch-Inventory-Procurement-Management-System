@@ -3,6 +3,7 @@ import { authorize, resolveEntityBranch, resolveWarehouseBranch } from '../auth/
 import { requireSession } from '../routes/auth.js';
 import { AdjustmentService } from '../inventory/adjustment.js';
 import { InsufficientStockError } from '../inventory/stock.js';
+import { idempotencyContextFromRequest, IdempotencyError } from '../idempotency.js';
 
 export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
   .derive(async ({ request, set }) => {
@@ -63,7 +64,7 @@ export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
       })),
     }),
   })
-  .post('/:id/post', async ({ params, session, set }) => {
+  .post('/:id/post', async ({ params, request, session, set }) => {
     if (!session) {
       return;
     }
@@ -82,10 +83,20 @@ export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
       return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
     }
 
+    const idempotency = idempotencyContextFromRequest(request);
+    if ('error' in idempotency) {
+      set.status = 422;
+      return { success: false, error: { code: 'VALIDATION_ERROR', message: 'Idempotency-Key must be at most 200 characters' } };
+    }
+
     try {
-      const result = await AdjustmentService.post(params.id, session.userId, session.activeOrganizationId!);
+      const result = await AdjustmentService.post(params.id, session.userId, session.activeOrganizationId!, idempotency.context);
       return { success: true, data: result };
     } catch (e: unknown) {
+      if (e instanceof IdempotencyError) {
+        set.status = e.status;
+        return { success: false, error: { code: e.code, message: e.message } };
+      }
       if (e instanceof Error && e.message === 'Adjustment not found') {
         set.status = 404;
         return { success: false, error: { code: 'NOT_FOUND', message: e.message } };

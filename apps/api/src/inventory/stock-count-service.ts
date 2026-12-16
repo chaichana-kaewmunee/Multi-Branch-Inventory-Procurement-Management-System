@@ -4,6 +4,15 @@ import { auditService } from './audit.js';
 import { CounterService } from './counter.js';
 import { fail, ok, type Result } from '../shared/result.js';
 import { milliUnitsToDecimal, parseMilliUnits } from './quantity.js';
+import {
+  getIdempotencyReplay,
+  IdempotencyRaceError,
+  parseCachedObject,
+  parseCachedRow,
+  resolveIdempotencyRace,
+  saveIdempotencyResponse,
+  type IdempotencyContext,
+} from '../idempotency.js';
 
 export type StockCountRow = typeof schema.stockCounts.$inferSelect;
 export type StockCountItemRow = typeof schema.stockCountItems.$inferSelect;
@@ -192,6 +201,7 @@ export async function recordStockCountItems(
       .set({ status: 'counting' })
       .where(eq(schema.stockCounts.id, sc.id))
       .returning();
+    if (!updated) throw new Error('Failed to submit stock count');
 
     const items = await tx
       .select()
@@ -218,15 +228,25 @@ export async function submitStockCount(
   orgId: string,
   userId: string,
   countId: string,
+  idempotency?: IdempotencyContext,
 ): Promise<Result<{ stockCount: StockCountRow; items: StockCountItemRow[] }>> {
   const db = getDb();
-  return db.transaction(async (tx) => {
+  try {
+    return await db.transaction(async (tx) => {
     const [sc] = await tx
       .select()
       .from(schema.stockCounts)
       .where(and(eq(schema.stockCounts.id, countId), eq(schema.stockCounts.organizationId, orgId)))
       .for('update');
     if (!sc) return fail(404, 'NOT_FOUND', 'Stock count not found');
+    const cached = await getIdempotencyReplay(
+      tx,
+      orgId,
+      idempotency,
+      (body) => parseCachedObject(body, (value): value is { stockCount: StockCountRow; items: StockCountItemRow[] } =>
+        isStockCountBundle(value, orgId)),
+    );
+    if (cached) return ok(cached);
     if (!['draft', 'counting'].includes(sc.status)) {
       return fail(409, 'INVALID_STATE_TRANSITION', 'Only draft or counting stock counts can be submitted');
     }
@@ -265,6 +285,7 @@ export async function submitStockCount(
       .set({ status: 'submitted' })
       .where(eq(schema.stockCounts.id, sc.id))
       .returning();
+    if (!updated) throw new Error('Failed to reconcile stock count');
 
     const updatedItems = await tx
       .select()
@@ -283,23 +304,46 @@ export async function submitStockCount(
       tx,
     );
 
-    return ok({ stockCount: updated!, items: updatedItems });
-  });
+    const result = { stockCount: updated!, items: updatedItems };
+    await saveIdempotencyResponse(tx, orgId, idempotency, result);
+    return ok(result);
+    });
+  } catch (error) {
+    if (error instanceof IdempotencyRaceError && idempotency) {
+     return ok(await resolveIdempotencyRace(
+       orgId,
+       idempotency,
+       (body) => parseCachedObject(body, (value): value is { stockCount: StockCountRow; items: StockCountItemRow[] } =>
+         isStockCountBundle(value, orgId)),
+     ));
+    }
+    throw error;
+  }
 }
 
 export async function reconcileStockCount(
   orgId: string,
   userId: string,
   countId: string,
+  idempotency?: IdempotencyContext,
 ): Promise<Result<{ stockCount: StockCountRow; adjustmentId: string | null }>> {
   const db = getDb();
-  return db.transaction(async (tx) => {
+  try {
+    return await db.transaction(async (tx) => {
     const [sc] = await tx
       .select()
       .from(schema.stockCounts)
       .where(and(eq(schema.stockCounts.id, countId), eq(schema.stockCounts.organizationId, orgId)))
       .for('update');
     if (!sc) return fail(404, 'NOT_FOUND', 'Stock count not found');
+    const cached = await getIdempotencyReplay(
+      tx,
+      orgId,
+      idempotency,
+      (body) => parseCachedObject(body, (value): value is { stockCount: StockCountRow; adjustmentId: string | null } =>
+        isReconcileResult(value, orgId)),
+    );
+    if (cached) return ok(cached);
     if (sc.status !== 'submitted') {
       return fail(409, 'INVALID_STATE_TRANSITION', 'Only submitted stock counts can be reconciled');
     }
@@ -361,6 +405,7 @@ export async function reconcileStockCount(
       .set({ status: 'reconciled' })
       .where(eq(schema.stockCounts.id, sc.id))
       .returning();
+    if (!updated) throw new Error('Failed to cancel stock count');
 
     await auditService.log(
       {
@@ -374,23 +419,45 @@ export async function reconcileStockCount(
       tx,
     );
 
-    return ok({ stockCount: updated!, adjustmentId });
-  });
+    const result = { stockCount: updated!, adjustmentId };
+    await saveIdempotencyResponse(tx, orgId, idempotency, result);
+    return ok(result);
+    });
+  } catch (error) {
+    if (error instanceof IdempotencyRaceError && idempotency) {
+     return ok(await resolveIdempotencyRace(
+       orgId,
+       idempotency,
+       (body) => parseCachedObject(body, (value): value is { stockCount: StockCountRow; adjustmentId: string | null } =>
+         isReconcileResult(value, orgId)),
+     ));
+    }
+    throw error;
+  }
 }
 
 export async function cancelStockCount(
   orgId: string,
   userId: string,
   countId: string,
+  idempotency?: IdempotencyContext,
 ): Promise<Result<StockCountRow>> {
   const db = getDb();
-  return db.transaction(async (tx) => {
+  try {
+    return await db.transaction(async (tx) => {
     const [sc] = await tx
       .select()
       .from(schema.stockCounts)
       .where(and(eq(schema.stockCounts.id, countId), eq(schema.stockCounts.organizationId, orgId)))
       .for('update');
     if (!sc) return fail(404, 'NOT_FOUND', 'Stock count not found');
+    const cached = await getIdempotencyReplay(
+      tx,
+      orgId,
+      idempotency,
+      (body) => parseCachedRow<StockCountRow>(body, orgId),
+    );
+    if (cached) return ok(cached);
     if (!['draft', 'counting', 'submitted'].includes(sc.status)) {
       return fail(409, 'INVALID_STATE_TRANSITION', 'Reconciled or cancelled stock counts cannot be cancelled');
     }
@@ -413,8 +480,62 @@ export async function cancelStockCount(
       tx,
     );
 
+    await saveIdempotencyResponse(tx, orgId, idempotency, updated!);
     return ok(updated!);
-  });
+    });
+  } catch (error) {
+    if (error instanceof IdempotencyRaceError && idempotency) {
+     return ok(await resolveIdempotencyRace(
+       orgId,
+       idempotency,
+       (body) => parseCachedRow<StockCountRow>(body, orgId),
+     ));
+    }
+    throw error;
+  }
+}
+
+function isStockCountRow(value: unknown, orgId: string): value is StockCountRow {
+  return typeof value === 'object'
+    && value !== null
+    && 'id' in value
+    && typeof value.id === 'string'
+    && 'organizationId' in value
+    && value.organizationId === orgId
+    && 'status' in value
+    && typeof value.status === 'string';
+}
+
+function isStockCountBundle(
+  value: unknown,
+  orgId: string,
+): value is { stockCount: StockCountRow; items: StockCountItemRow[] } {
+  if (typeof value !== 'object' || value === null || !('stockCount' in value) || !('items' in value)) return false;
+  return isStockCountRow(value.stockCount, orgId)
+    && Array.isArray(value.items)
+    && value.items.every((item) =>
+      typeof item === 'object'
+      && item !== null
+      && 'id' in item
+      && typeof item.id === 'string'
+      && 'organizationId' in item
+      && item.organizationId === orgId
+      && 'stockCountId' in item
+      && typeof item.stockCountId === 'string'
+      && 'productId' in item
+      && typeof item.productId === 'string');
+}
+
+function isReconcileResult(
+  value: unknown,
+  orgId: string,
+): value is { stockCount: StockCountRow; adjustmentId: string | null } {
+  return typeof value === 'object'
+    && value !== null
+    && 'stockCount' in value
+    && isStockCountRow(value.stockCount, orgId)
+    && 'adjustmentId' in value
+    && (value.adjustmentId === null || typeof value.adjustmentId === 'string');
 }
 
 export async function listStockCounts(

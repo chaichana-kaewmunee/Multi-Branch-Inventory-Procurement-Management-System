@@ -113,6 +113,13 @@
       "when": 1797900000001,
       "tag": "0016_inventory_tenant_fks",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797900000002,
+      "tag": "0017_idempotency_request_hash",
+      "breakpoints": true
     }
   ]
 }

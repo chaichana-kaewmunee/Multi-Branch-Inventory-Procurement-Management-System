@@ -4,6 +4,14 @@ import { CounterService } from './counter.js';
 import { postStockMovement } from './stock.js';
 import { AuditService } from './audit.js';
 import { parseMilliUnits } from './quantity.js';
+import {
+  getIdempotencyReplay,
+  IdempotencyRaceError,
+  parseCachedRow,
+  resolveIdempotencyRace,
+  saveIdempotencyResponse,
+  type IdempotencyContext,
+} from '../idempotency.js';
 
 export class TransferError extends Error {
   constructor(
@@ -119,15 +127,23 @@ export class TransferService {
     });
   }
 
-  static async dispatch(id: string, userId: string, organizationId: string) {
+  static async dispatch(id: string, userId: string, organizationId: string, idempotency?: IdempotencyContext) {
     const db = getDb();
-    return await db.transaction(async (tx) => {
+    try {
+      return await db.transaction(async (tx) => {
       const [transfer] = await tx.select().from(schema.stockTransfers)
         .where(and(eq(schema.stockTransfers.id, id), eq(schema.stockTransfers.organizationId, organizationId)))
         .limit(1)
         .for('update');
 
       if (!transfer) throw new TransferError(404, 'NOT_FOUND', 'Transfer not found');
+      const cached = await getIdempotencyReplay(
+        tx,
+        organizationId,
+        idempotency,
+        (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+      );
+      if (cached) return cached;
       if (transfer.status !== 'draft') throw new TransferError(400, 'INVALID_STATE', 'Only draft transfers can be dispatched');
 
       // Lock destination warehouse FOR UPDATE and verify it is active so stock cannot be stranded (F10)
@@ -173,6 +189,7 @@ export class TransferService {
         })
         .where(eq(schema.stockTransfers.id, id))
         .returning();
+      if (!updated) throw new TransferError(500, 'INTERNAL_ERROR', 'Failed to dispatch transfer');
 
       await tx.insert(schema.stockTransferEvents).values({
         organizationId,
@@ -191,19 +208,38 @@ export class TransferService {
         metadata: { documentNo: docNo },
       }, tx);
 
+      await saveIdempotencyResponse(tx, organizationId, idempotency, updated);
       return updated;
-    });
+      });
+    } catch (error) {
+      if (error instanceof IdempotencyRaceError && idempotency) {
+        return resolveIdempotencyRace(
+          organizationId,
+          idempotency,
+          (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+        );
+      }
+      throw error;
+    }
   }
 
-  static async receive(id: string, userId: string, organizationId: string) {
+  static async receive(id: string, userId: string, organizationId: string, idempotency?: IdempotencyContext) {
     const db = getDb();
-    return await db.transaction(async (tx) => {
+    try {
+      return await db.transaction(async (tx) => {
       const [transfer] = await tx.select().from(schema.stockTransfers)
         .where(and(eq(schema.stockTransfers.id, id), eq(schema.stockTransfers.organizationId, organizationId)))
         .limit(1)
         .for('update');
 
       if (!transfer) throw new TransferError(404, 'NOT_FOUND', 'Transfer not found');
+      const cached = await getIdempotencyReplay(
+        tx,
+        organizationId,
+        idempotency,
+        (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+      );
+      if (cached) return cached;
       if (transfer.status !== 'dispatched') throw new TransferError(400, 'INVALID_STATE', 'Only dispatched transfers can be received');
 
       const items = (await tx.select().from(schema.stockTransferItems).where(eq(schema.stockTransferItems.stockTransferId, id)))
@@ -230,6 +266,7 @@ export class TransferService {
         })
         .where(eq(schema.stockTransfers.id, id))
         .returning();
+      if (!updated) throw new TransferError(500, 'INTERNAL_ERROR', 'Failed to receive transfer');
 
       await tx.insert(schema.stockTransferEvents).values({
         organizationId,
@@ -248,19 +285,38 @@ export class TransferService {
         metadata: { documentNo: transfer.documentNo },
       }, tx);
 
+      await saveIdempotencyResponse(tx, organizationId, idempotency, updated);
       return updated;
-    });
+      });
+    } catch (error) {
+      if (error instanceof IdempotencyRaceError && idempotency) {
+        return resolveIdempotencyRace(
+          organizationId,
+          idempotency,
+          (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+        );
+      }
+      throw error;
+    }
   }
 
-  static async cancel(id: string, userId: string, organizationId: string) {
+  static async cancel(id: string, userId: string, organizationId: string, idempotency?: IdempotencyContext) {
     const db = getDb();
-    return await db.transaction(async (tx) => {
+    try {
+      return await db.transaction(async (tx) => {
       const [transfer] = await tx.select().from(schema.stockTransfers)
         .where(and(eq(schema.stockTransfers.id, id), eq(schema.stockTransfers.organizationId, organizationId)))
         .limit(1)
         .for('update');
 
       if (!transfer) throw new TransferError(404, 'NOT_FOUND', 'Transfer not found');
+      const cached = await getIdempotencyReplay(
+        tx,
+        organizationId,
+        idempotency,
+        (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+      );
+      if (cached) return cached;
       if (transfer.status !== 'draft') {
         throw new TransferError(409, 'INVALID_STATE_TRANSITION', 'Only draft transfers can be cancelled');
       }
@@ -272,6 +328,7 @@ export class TransferService {
         })
         .where(eq(schema.stockTransfers.id, id))
         .returning();
+      if (!updated) throw new TransferError(500, 'INTERNAL_ERROR', 'Failed to cancel transfer');
 
       await tx.insert(schema.stockTransferEvents).values({
         organizationId,
@@ -290,7 +347,18 @@ export class TransferService {
         metadata: { documentNo: transfer.documentNo },
       }, tx);
 
+      await saveIdempotencyResponse(tx, organizationId, idempotency, updated);
       return updated;
-    });
+      });
+    } catch (error) {
+      if (error instanceof IdempotencyRaceError && idempotency) {
+        return resolveIdempotencyRace(
+          organizationId,
+          idempotency,
+          (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+        );
+      }
+      throw error;
+    }
   }
 }

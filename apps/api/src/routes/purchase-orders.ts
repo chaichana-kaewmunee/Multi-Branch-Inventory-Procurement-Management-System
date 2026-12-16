@@ -2,7 +2,7 @@
  * Purchase order routes (Gate 4): create, list, get and lifecycle transitions.
  * Thin handler: session + CSRF, authorize() for org and permission, then the service.
  * The create body takes expectedDate only; order date is created_at (no order_date column yet).
- * PATCH (draft update) and Idempotency-Key support are out of scope for this round.
+ * PATCH (draft update) is not part of the current API.
  */
 import { Elysia, t } from 'elysia';
 import { authorize, resolveAllowedWarehouseIds, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
@@ -13,6 +13,7 @@ import {
   listPurchaseOrders,
   transitionPurchaseOrder,
 } from '../procurement/purchase-order-service.js';
+import { idempotencyContextFromRequest } from '../idempotency.js';
 
 type ErrorBody = { success: false; error: { code: string; message: string } };
 
@@ -160,7 +161,12 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
           return bg.body;
         }
       }
-      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'submit');
+      const idempotency = idempotencyContextFromRequest(request);
+      if ('error' in idempotency) {
+        set.status = 422;
+        return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
+      }
+      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'submit', { idempotency: idempotency.context });
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);
@@ -185,7 +191,12 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
           return bg.body;
         }
       }
-      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'approve');
+      const idempotency = idempotencyContextFromRequest(request);
+      if ('error' in idempotency) {
+        set.status = 422;
+        return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
+      }
+      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'approve', { idempotency: idempotency.context });
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);
@@ -210,7 +221,12 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
           return bg.body;
         }
       }
-      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'reject', { reason: body.reason });
+      const idempotency = idempotencyContextFromRequest(request, { reason: body.reason });
+      if ('error' in idempotency) {
+        set.status = 422;
+        return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
+      }
+      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'reject', { reason: body.reason, idempotency: idempotency.context });
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);
@@ -238,7 +254,12 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
           return bg.body;
         }
       }
-      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'cancel');
+      const idempotency = idempotencyContextFromRequest(request);
+      if ('error' in idempotency) {
+        set.status = 422;
+        return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
+      }
+      const r = await transitionPurchaseOrder(g.orgId, g.userId, params.id, 'cancel', { idempotency: idempotency.context });
       if (!r.ok) {
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);

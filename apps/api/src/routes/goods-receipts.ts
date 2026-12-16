@@ -8,6 +8,7 @@ import {
   getGoodsReceipt,
   cancelGoodsReceipt,
 } from '../procurement/goods-receipt-service.js';
+import { idempotencyContextFromRequest } from '../idempotency.js';
 
 function errorBody(code: string, message: string) {
   return { success: false as const, error: { code, message } };
@@ -142,12 +143,12 @@ export const goodsReceiptRoutes = new Elysia({ prefix: '/api/v1/goods-receipts' 
         return bg.body;
       }
     }
-    const rawKey = request.headers.get('idempotency-key')?.trim();
-    if (rawKey && rawKey.length > 200) {
+    const idempotency = idempotencyContextFromRequest(request);
+    if ('error' in idempotency) {
       set.status = 422;
       return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
     }
-    const r = await postGoodsReceipt(g.orgId, g.userId, params.id, rawKey || undefined);
+    const r = await postGoodsReceipt(g.orgId, g.userId, params.id, idempotency.context);
     if (!r.ok) {
       set.status = r.error.status;
       return errorBody(r.error.code, r.error.message);
@@ -168,7 +169,12 @@ export const goodsReceiptRoutes = new Elysia({ prefix: '/api/v1/goods-receipts' 
         return bg.body;
       }
     }
-    const r = await cancelGoodsReceipt(g.orgId, g.userId, params.id);
+    const idempotency = idempotencyContextFromRequest(request);
+    if ('error' in idempotency) {
+      set.status = 422;
+      return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
+    }
+    const r = await cancelGoodsReceipt(g.orgId, g.userId, params.id, idempotency.context);
     if (!r.ok) {
       set.status = r.error.status;
       return errorBody(r.error.code, r.error.message);

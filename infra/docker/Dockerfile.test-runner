@@ -1,0 +1,22 @@
+FROM oven/bun:1.4
+WORKDIR /app
+
+COPY package.json bun.lock ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY packages/shared/package.json packages/shared/
+COPY packages/contracts/package.json packages/contracts/
+COPY database/package.json database/
+
+RUN chown -R bun:bun /app
+USER bun
+RUN bun install --frozen-lockfile
+
+COPY --chown=bun:bun tsconfig.json tsconfig.base.json ./
+COPY --chown=bun:bun scripts/test-database-guard.ts scripts/
+COPY --chown=bun:bun packages/ packages/
+COPY --chown=bun:bun database/ database/
+COPY --chown=bun:bun apps/api/ apps/api/
+COPY --chown=bun:bun apps/web/tsconfig.json apps/web/
+
+ENTRYPOINT ["bun"]

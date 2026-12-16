@@ -16,6 +16,15 @@ import type { Tx } from '@stockflow/database';
 import { AuditService } from '../inventory/audit.js';
 import { CounterService } from '../inventory/counter.js';
 import { fail, ok, type Result } from '../shared/result.js';
+import {
+  getIdempotencyReplay,
+  IdempotencyError,
+  IdempotencyRaceError,
+  parseCachedRow,
+  resolveIdempotencyRace,
+  saveIdempotencyResponse,
+  type IdempotencyContext,
+} from '../idempotency.js';
 
 const audit = new AuditService();
 
@@ -254,12 +263,20 @@ export async function transitionPurchaseOrder(
   userId: string,
   poId: string,
   action: TransitionAction,
-  options: { reason?: string; afterPoLock?: AfterPoLockHook } = {},
+  options: { reason?: string; afterPoLock?: AfterPoLockHook; idempotency?: IdempotencyContext } = {},
 ): Promise<Result<PurchaseOrderRow>> {
-  return getDb().transaction(async (tx) => {
+  try {
+    return await getDb().transaction(async (tx) => {
     const po = await lockPo(tx, orgId, poId);
     await options.afterPoLock?.();
     if (!po) return fail(404, 'NOT_FOUND', 'Purchase order not found');
+    const cached = await getIdempotencyReplay(
+      tx,
+      orgId,
+      options.idempotency,
+      (body) => parseCachedRow<PurchaseOrderRow>(body, orgId),
+    );
+    if (cached) return ok(cached);
 
     const next = findTransition(po.status, action);
     if (!next) {
@@ -293,6 +310,7 @@ export async function transitionPurchaseOrder(
       .set(patch)
       .where(eq(schema.purchaseOrders.id, po.id))
       .returning();
+    if (!updated) throw new Error('Failed to update purchase order');
 
     const metadata: Record<string, unknown> = {
       documentNo: po.documentNo,
@@ -315,6 +333,25 @@ export async function transitionPurchaseOrder(
       tx,
     );
 
+    await saveIdempotencyResponse(tx, orgId, options.idempotency, updated!);
     return ok(updated!);
-  });
+    });
+  } catch (error) {
+    if (error instanceof IdempotencyRaceError && options.idempotency) {
+     try {
+       return ok(await resolveIdempotencyRace(
+         orgId,
+         options.idempotency,
+         (body) => parseCachedRow<PurchaseOrderRow>(body, orgId),
+       ));
+     } catch (raceError) {
+       if (raceError instanceof IdempotencyError) {
+         return fail(raceError.status, raceError.code, raceError.message);
+       }
+       throw raceError;
+     }
+    }
+    if (error instanceof IdempotencyError) return fail(error.status, error.code, error.message);
+    throw error;
+  }
 }

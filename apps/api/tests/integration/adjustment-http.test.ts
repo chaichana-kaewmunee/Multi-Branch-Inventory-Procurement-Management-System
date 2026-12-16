@@ -55,12 +55,13 @@ function req(
   s: S | null,
   org: string | null,
   body?: unknown,
-  opts: { csrf?: boolean } = {},
+  opts: { csrf?: boolean; idempotencyKey?: string } = {},
 ) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (s) headers.cookie = `sf_session=${s.token}`;
   if (s && opts.csrf !== false) headers['x-csrf-token'] = s.csrf;
   if (org) headers['x-active-organization'] = org;
+  if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
   return app.handle(
     new Request(`http://localhost${path}`, {
       method,
@@ -150,7 +151,8 @@ describe('Adjustment HTTP', () => {
     const adjId = draft.data!.id as string;
 
     const poster = await userWithRole('mgr-post-2', 'manager');
-    const postRes = await req('POST', `/inventory/adjustments/${adjId}/post`, poster, orgA);
+    const idempotencyKey = `adjustment-post-${crypto.randomUUID()}`;
+    const postRes = await req('POST', `/inventory/adjustments/${adjId}/post`, poster, orgA, undefined, { idempotencyKey });
     const posted = await json(postRes);
     if (postRes.status !== 200) {
       console.error('Post error:', posted.error);
@@ -159,6 +161,9 @@ describe('Adjustment HTTP', () => {
     
     expect(posted.data!.status).toBe('posted');
     expect(posted.data!.documentNo).toMatch(/^ADJ-\d{4}-\d{5}$/);
+    const replay = await req('POST', `/inventory/adjustments/${adjId}/post`, poster, orgA, undefined, { idempotencyKey });
+    expect(replay.status).toBe(200);
+    expect((await json(replay)).data!.id).toBe(posted.data!.id);
 
     // Audit rows for the adjustment: draft created, then posted, both in the same request flow.
     const logs = await db

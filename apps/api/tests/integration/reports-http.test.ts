@@ -329,4 +329,19 @@ describe('Reports, CSV export, and Audit HTTP', () => {
     expect(markRead.status).toBe(200);
     expect(((await markRead.json()) as { data: { isRead: boolean } }).data.isRead).toBe(true);
   });
+
+  it('preserves exact decimal precision for large dashboard stock totals', async () => {
+    await db.insert(schema.stockBalances).values({
+      organizationId: orgA,
+      warehouseId: warehouseB,
+      productId: productLow,
+      quantity: '999999999999999.999',
+    });
+
+    const owner = await userWithRole('aud-large-total', 'owner', orgA, false);
+    const response = await req('GET', '/api/v1/reports/dashboard', owner, orgA);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { totalStockUnits: string } };
+    expect(body.data.totalStockUnits).toBe('1000000000000062.999');
+  });
 });

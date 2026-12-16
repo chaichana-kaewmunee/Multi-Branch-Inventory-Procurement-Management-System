@@ -3,6 +3,7 @@ import { Elysia } from 'elysia';
 import { and, eq } from 'drizzle-orm';
 import { closeDb, getDb, schema, seedRbac } from '@stockflow/database';
 import { createSession } from '../../src/auth/service.js';
+import { createIdempotencyContext } from '../../src/idempotency.js';
 import { goodsReceiptRoutes } from '../../src/routes/goods-receipts.js';
 import { purchaseOrderRoutes } from '../../src/routes/purchase-orders.js';
 
@@ -321,6 +322,7 @@ describe('Goods Receipt HTTP', () => {
       organizationId: orgA,
       requestKey: key,
       endpoint: `POST /api/v1/goods-receipts/${grnId}/post`,
+      requestHash: createIdempotencyContext(key, `POST /api/v1/goods-receipts/${grnId}/post`)!.requestHash,
       responseCode: 200,
       responseBody: '{',
     });

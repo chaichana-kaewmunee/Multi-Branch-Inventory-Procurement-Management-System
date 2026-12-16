@@ -10,6 +10,7 @@ import {
   recordStockCountItems,
   submitStockCount,
 } from '../inventory/stock-count-service.js';
+import { idempotencyContextFromRequest, IdempotencyError } from '../idempotency.js';
 
 function errorBody(code: string, message: string) {
   return { success: false as const, error: { code, message } };
@@ -170,7 +171,19 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
         return bg.body;
       }
     }
-    const r = await submitStockCount(g.orgId, g.userId, params.id);
+    const idempotency = idempotencyContextFromRequest(request);
+    if ('error' in idempotency) {
+      set.status = 422;
+      return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
+    }
+    let r: Awaited<ReturnType<typeof submitStockCount>>;
+    try {
+      r = await submitStockCount(g.orgId, g.userId, params.id, idempotency.context);
+    } catch (error) {
+      if (!(error instanceof IdempotencyError)) throw error;
+      set.status = error.status;
+      return errorBody(error.code, error.message);
+    }
     if (!r.ok) {
       set.status = r.error.status;
       return errorBody(r.error.code, r.error.message);
@@ -191,7 +204,19 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
         return bg.body;
       }
     }
-    const r = await reconcileStockCount(g.orgId, g.userId, params.id);
+    const idempotency = idempotencyContextFromRequest(request);
+    if ('error' in idempotency) {
+      set.status = 422;
+      return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
+    }
+    let r: Awaited<ReturnType<typeof reconcileStockCount>>;
+    try {
+      r = await reconcileStockCount(g.orgId, g.userId, params.id, idempotency.context);
+    } catch (error) {
+      if (!(error instanceof IdempotencyError)) throw error;
+      set.status = error.status;
+      return errorBody(error.code, error.message);
+    }
     if (!r.ok) {
       set.status = r.error.status;
       return errorBody(r.error.code, r.error.message);
@@ -212,7 +237,19 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
         return bg.body;
       }
     }
-    const r = await cancelStockCount(g.orgId, g.userId, params.id);
+    const idempotency = idempotencyContextFromRequest(request);
+    if ('error' in idempotency) {
+      set.status = 422;
+      return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
+    }
+    let r: Awaited<ReturnType<typeof cancelStockCount>>;
+    try {
+      r = await cancelStockCount(g.orgId, g.userId, params.id, idempotency.context);
+    } catch (error) {
+      if (!(error instanceof IdempotencyError)) throw error;
+      set.status = error.status;
+      return errorBody(error.code, error.message);
+    }
     if (!r.ok) {
       set.status = r.error.status;
       return errorBody(r.error.code, r.error.message);

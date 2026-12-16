@@ -44,13 +44,21 @@ async function userWithRole(tag: string, roleName: string, org = orgA) {
 
 type S = { token: string; csrf: string };
 
-function req(method: string, path: string, s: S, org: string, body?: unknown) {
+function req(
+  method: string,
+  path: string,
+  s: S,
+  org: string,
+  body?: unknown,
+  opts: { idempotencyKey?: string } = {},
+) {
   const headers: Record<string, string> = {
     'content-type': 'application/json',
     cookie: `sf_session=${s.token}`,
     'x-csrf-token': s.csrf,
     'x-active-organization': org,
   };
+  if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
   return app.handle(
     new Request(`http://localhost${path}`, {
       method,
@@ -149,24 +157,32 @@ describe('Stock Count HTTP', () => {
     expect(recordRes.status).toBe(200);
     expect(((await json(recordRes)).data!.stockCount as { status: string }).status).toBe('counting');
 
-    const submitRes = await req('POST', `/api/v1/stock-counts/${countId}/submit`, sStaff, orgA, {});
+    const submitKey = `stock-count-submit-${crypto.randomUUID()}`;
+    const submitRes = await req('POST', `/api/v1/stock-counts/${countId}/submit`, sStaff, orgA, {}, { idempotencyKey: submitKey });
     expect(submitRes.status).toBe(200);
     const submitted = await json(submitRes);
     expect((submitted.data!.stockCount as { status: string }).status).toBe('submitted');
     const subItems = submitted.data!.items as Array<{ variance: string }>;
     expect(subItems[0]!.variance).toBe('-3.000');
+    const submitReplay = await req('POST', `/api/v1/stock-counts/${countId}/submit`, sStaff, orgA, {}, { idempotencyKey: submitKey });
+    expect(submitReplay.status).toBe(200);
+    expect(((await json(submitReplay)).data!.stockCount as { status: string }).status).toBe('submitted');
 
     // Staff cannot reconcile (403)
     const staffReconcile = await req('POST', `/api/v1/stock-counts/${countId}/reconcile`, sStaff, orgA, {});
     expect(staffReconcile.status).toBe(403);
 
     // Manager reconciles -> creates adjustment draft
-    const mgrReconcile = await req('POST', `/api/v1/stock-counts/${countId}/reconcile`, sMgr, orgA, {});
+    const reconcileKey = `stock-count-reconcile-${crypto.randomUUID()}`;
+    const mgrReconcile = await req('POST', `/api/v1/stock-counts/${countId}/reconcile`, sMgr, orgA, {}, { idempotencyKey: reconcileKey });
     expect(mgrReconcile.status).toBe(200);
     const reconciled = await json(mgrReconcile);
     expect((reconciled.data!.stockCount as { status: string }).status).toBe('reconciled');
     const adjustmentId = reconciled.data!.adjustmentId as string;
     expect(adjustmentId).toBeTruthy();
+    const reconcileReplay = await req('POST', `/api/v1/stock-counts/${countId}/reconcile`, sMgr, orgA, {}, { idempotencyKey: reconcileKey });
+    expect(reconcileReplay.status).toBe(200);
+    expect((await json(reconcileReplay)).data!.adjustmentId).toBe(adjustmentId);
 
     // Post the generated adjustment (Separation of Duties: different approver/poster)
     const sPoster = await userWithRole('sc-poster', 'manager');

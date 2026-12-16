@@ -337,10 +337,17 @@ id, organization_id, user_id, type, title, body, link, read_at NULL, created_at
 
 ### idempotency_keys
 ```
-key VARCHAR(100) PK-ish: (organization_id, key) UNIQUE
-user_id, endpoint, status (in_flight|completed|failed),
-request_hash, response_snapshot JSONB, created_at, expires_at
+id UUID PK, organization_id UUID, request_key VARCHAR(200), endpoint VARCHAR(200),
+request_hash TEXT NULL, response_code INTEGER, response_body TEXT,
+created_at TIMESTAMPTZ
+UNIQUE (organization_id, request_key)
 ```
+`request_hash` is nullable for compatibility with pre-existing records; requests
+whose stored hash is absent are rejected rather than replayed.
+Apply migration `0017_idempotency_request_hash.sql` before starting application
+instances that write `request_hash`. During a mixed-version rollout, older
+instances may still create rows with a null hash; retries that reach the new
+application will safely fail with `IDEMPOTENCY_KEY_REUSED`.
 
 ### document_counters
 ```

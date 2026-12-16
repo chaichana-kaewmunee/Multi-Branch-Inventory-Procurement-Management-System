@@ -22,6 +22,7 @@
     "test:integration": "bun run --cwd apps/api test:integration",
     "db:generate": "bun run --cwd database generate",
     "db:migrate": "bun run --cwd database migrate",
+    "db:migrate:test": "bun run --cwd database migrate:test",
     "db:studio": "bun run --cwd database studio"
   },
   "devDependencies": {

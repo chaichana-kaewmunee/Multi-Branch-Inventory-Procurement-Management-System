@@ -643,6 +643,7 @@ export const idempotencyKeys = pgTable(
     organizationId: uuid('organization_id').notNull(),
     requestKey: varchar('request_key', { length: 200 }).notNull(),
     endpoint: varchar('endpoint', { length: 200 }).notNull(),
+    requestHash: text('request_hash'),
     responseCode: integer('response_code'),
     responseBody: text('response_body'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
