@@ -4,6 +4,7 @@ import { closeDb, getDb, schema, seedRbac } from '@stockflow/database';
 import { postStockMovement } from '../../src/inventory/stock.js';
 import { TransferService } from '../../src/inventory/transfer.js';
 import { StockReconciliationService } from '../../src/inventory/reconciliation.js';
+import { getIdempotencyReplay, pruneExpiredIdempotencyKeys } from '../../src/idempotency.js';
 import {
   createPurchaseOrder,
   transitionPurchaseOrder,
@@ -30,6 +31,22 @@ async function expectForeignKeyViolation(action: () => Promise<unknown>) {
     current = 'cause' in current ? current.cause : undefined;
   }
   throw new Error('Expected PostgreSQL foreign-key violation');
+}
+
+async function expectCheckViolation(action: () => Promise<unknown>) {
+  let error: unknown;
+  try {
+    await action();
+  } catch (caught) {
+    error = caught;
+  }
+
+  let current = error;
+  while (current !== null && typeof current === 'object') {
+    if ('code' in current && current.code === '23514') return;
+    current = 'cause' in current ? current.cause : undefined;
+  }
+  throw new Error('Expected PostgreSQL check-constraint violation');
 }
 
 let orgId: string;
@@ -132,6 +149,26 @@ describe('Data Integrity & Concurrency Invariants', () => {
         name: 'Cross-organization branch',
       }),
     );
+    const [categoryB] = await db
+      .insert(schema.productCategories)
+      .values({ organizationId: orgB!.id, name: `Category B ${run}` })
+      .returning({ id: schema.productCategories.id });
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.products).values({
+        organizationId: orgId,
+        sku: `XFK-CAT-${run}`,
+        name: 'Cross-organization category',
+        unitId,
+        categoryId: categoryB!.id,
+      }),
+    );
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.warehouseLocations).values({
+        organizationId: orgId,
+        warehouseId: warehouseB!.id,
+        code: `XFK-LOC-${run}`,
+      }),
+    );
 
     const [transfer] = await db
       .insert(schema.stockTransfers)
@@ -153,6 +190,27 @@ describe('Data Integrity & Concurrency Invariants', () => {
       .insert(schema.productUnits)
       .values({ organizationId: orgId, name: `other-unit-fk-${run}`, dimension: 'unit' })
       .returning({ id: schema.productUnits.id });
+
+    await expectCheckViolation(() =>
+      db.insert(schema.stockBalances).values({
+        organizationId: orgId,
+        warehouseId: whSource,
+        productId: productA!.id,
+        quantity: '1',
+      }),
+    );
+    await expectCheckViolation(() =>
+      db.insert(schema.stockMovements).values({
+        organizationId: orgId,
+        warehouseId: whSource,
+        productId: productA!.id,
+        movementType: 'receipt',
+        quantity: '1',
+        referenceType: 'test',
+        referenceId: crypto.randomUUID(),
+        createdBy: creatorId,
+      }),
+    );
 
     await expectForeignKeyViolation(() =>
       db.insert(schema.stockTransfers).values({
@@ -195,6 +253,7 @@ describe('Data Integrity & Concurrency Invariants', () => {
         productId: productB!.id,
         movementType: 'receive',
         quantity: '1',
+        unitCost: '0',
         referenceType: 'test',
         referenceId: crypto.randomUUID(),
         createdBy: creatorId,
@@ -206,6 +265,125 @@ describe('Data Integrity & Concurrency Invariants', () => {
         stockTransferId: transfer!.id,
         eventType: 'received',
         createdBy: creatorId,
+      }),
+    );
+
+    const [supplierB] = await db
+      .insert(schema.suppliers)
+      .values({ organizationId: orgB!.id, name: `Supplier B ${run}` })
+      .returning({ id: schema.suppliers.id });
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.purchaseOrders).values({
+        organizationId: orgId,
+        warehouseId: whSource,
+        supplierId: supplierB!.id,
+        documentNo: `XFK-PO-SUP-${run}`,
+        createdBy: creatorId,
+      }),
+    );
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.purchaseOrders).values({
+        organizationId: orgId,
+        warehouseId: warehouseB!.id,
+        supplierId,
+        documentNo: `XFK-PO-WH-${run}`,
+        createdBy: creatorId,
+      }),
+    );
+
+    const [purchaseOrder] = await db
+      .insert(schema.purchaseOrders)
+      .values({
+        organizationId: orgId,
+        warehouseId: whSource,
+        supplierId,
+        documentNo: `FK-PO-${run}`,
+        createdBy: creatorId,
+      })
+      .returning({ id: schema.purchaseOrders.id });
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.purchaseOrderItems).values({
+        organizationId: orgId,
+        purchaseOrderId: purchaseOrder!.id,
+        productId: productB!.id,
+        quantity: '1',
+        unitCost: '1',
+      }),
+    );
+    const [purchaseOrderItem] = await db
+      .insert(schema.purchaseOrderItems)
+      .values({
+        organizationId: orgId,
+        purchaseOrderId: purchaseOrder!.id,
+        productId: productA!.id,
+        quantity: '1',
+        unitCost: '1',
+      })
+      .returning({ id: schema.purchaseOrderItems.id });
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.goodsReceipts).values({
+        organizationId: orgId,
+        purchaseOrderId: purchaseOrder!.id,
+        warehouseId: whDest,
+        documentNo: `XFK-GRN-${run}`,
+        receivedBy: creatorId,
+      }),
+    );
+    const [receipt] = await db
+      .insert(schema.goodsReceipts)
+      .values({
+        organizationId: orgId,
+        purchaseOrderId: purchaseOrder!.id,
+        warehouseId: whSource,
+        documentNo: `FK-GRN-${run}`,
+        receivedBy: creatorId,
+      })
+      .returning({ id: schema.goodsReceipts.id });
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.goodsReceiptItems).values({
+        organizationId: orgId,
+        goodsReceiptId: receipt!.id,
+        purchaseOrderItemId: purchaseOrderItem!.id,
+        productId: productB!.id,
+        quantity: '1',
+      }),
+    );
+
+    const [adjustment] = await db
+      .insert(schema.inventoryAdjustments)
+      .values({
+        organizationId: orgId,
+        warehouseId: whSource,
+        documentNo: `FK-ADJ-${run}`,
+        reason: 'tenant integrity test',
+        createdBy: creatorId,
+      })
+      .returning({ id: schema.inventoryAdjustments.id });
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.inventoryAdjustmentItems).values({
+        organizationId: orgId,
+        adjustmentId: adjustment!.id,
+        productId: productB!.id,
+        quantityChange: '1',
+        reason: 'cross-tenant product',
+      }),
+    );
+
+    const [stockCount] = await db
+      .insert(schema.stockCounts)
+      .values({
+        organizationId: orgId,
+        warehouseId: whSource,
+        referencePeriod: `2026-${run}`,
+        createdBy: creatorId,
+      })
+      .returning({ id: schema.stockCounts.id });
+    await expectForeignKeyViolation(() =>
+      db.insert(schema.stockCountItems).values({
+        organizationId: orgId,
+        stockCountId: stockCount!.id,
+        productId: productB!.id,
+        countedQuantity: '1',
       }),
     );
   });
@@ -392,5 +570,204 @@ describe('Data Integrity & Concurrency Invariants', () => {
     const recon = new StockReconciliationService();
     const rows = await recon.reconcile(orgId);
     expect(rows.every((row) => row.isCorrect)).toBe(true);
+  });
+
+  it('uses per-warehouse weighted average cost and excludes damaged goods from on-hand stock', async () => {
+    const [product] = await db
+      .insert(schema.products)
+      .values({
+        organizationId: orgId,
+        sku: `INV-WAC-${run}`,
+        name: 'WAC product',
+        unitId,
+        unitCost: '7',
+      })
+      .returning({ id: schema.products.id });
+    const productId = product!.id;
+
+    const [fallbackProduct] = await db
+      .insert(schema.products)
+      .values({
+        organizationId: orgId,
+        sku: `INV-WAC-FALLBACK-${run}`,
+        name: 'WAC fallback product',
+        unitId,
+        unitCost: '7',
+      })
+      .returning({ id: schema.products.id });
+    await postStockMovement({
+      organizationId: orgId,
+      warehouseId: whDest,
+      productId: fallbackProduct!.id,
+      delta: '2',
+      movementType: 'adjustment',
+      referenceType: 'test',
+      referenceId: crypto.randomUUID(),
+      createdBy: creatorId,
+    });
+    const [fallbackBalance] = await db
+      .select()
+      .from(schema.stockBalances)
+      .where(and(
+        eq(schema.stockBalances.warehouseId, whDest),
+        eq(schema.stockBalances.productId, fallbackProduct!.id),
+      ));
+    expect(fallbackBalance?.unitCost).toBe('7.000000');
+
+    const po = await createPurchaseOrder(orgId, creatorId, {
+      supplierId,
+      warehouseId: whSource,
+      expectedDate: '2030-01-20',
+      items: [{ productId, orderedQuantity: 10, unitCost: 12.34 }],
+    });
+    expect(po.ok).toBe(true);
+    if (!po.ok) return;
+
+    expect((await transitionPurchaseOrder(orgId, creatorId, po.value.id, 'submit')).ok).toBe(true);
+    expect((await transitionPurchaseOrder(orgId, approverId, po.value.id, 'approve')).ok).toBe(true);
+    const [poItem] = await db
+      .select()
+      .from(schema.purchaseOrderItems)
+      .where(eq(schema.purchaseOrderItems.purchaseOrderId, po.value.id));
+    const grn = await createGoodsReceipt(orgId, creatorId, {
+      poId: po.value.id,
+      warehouseId: whSource,
+      receivedDate: '2026-12-14',
+      items: [{ poItemId: poItem!.id, receivedQuantity: '4', damagedQuantity: '2' }],
+    });
+    expect(grn.ok).toBe(true);
+    if (!grn.ok) return;
+    expect((await postGoodsReceipt(orgId, approverId, grn.value.grn.id)).ok).toBe(true);
+    const [receivedPoItem] = await db
+      .select({ receivedQuantity: schema.purchaseOrderItems.receivedQuantity })
+      .from(schema.purchaseOrderItems)
+      .where(eq(schema.purchaseOrderItems.id, poItem!.id));
+    expect(receivedPoItem?.receivedQuantity).toBe('6.000');
+
+    let [balance] = await db
+      .select()
+      .from(schema.stockBalances)
+      .where(and(eq(schema.stockBalances.warehouseId, whSource), eq(schema.stockBalances.productId, productId)));
+    expect(balance?.quantity).toBe('4.000');
+    expect(balance?.unitCost).toBe('12.340000');
+    let movements = await db
+      .select()
+      .from(schema.stockMovements)
+      .where(and(eq(schema.stockMovements.warehouseId, whSource), eq(schema.stockMovements.productId, productId)));
+    expect(movements).toHaveLength(1);
+    expect(movements[0]?.quantity).toBe('4.000');
+    expect(movements[0]?.unitCost).toBe('12.340000');
+
+    await postStockMovement({
+      organizationId: orgId,
+      warehouseId: whSource,
+      productId,
+      delta: '2',
+      unitCost: '20',
+      movementType: 'receipt',
+      referenceType: 'test',
+      referenceId: crypto.randomUUID(),
+      createdBy: creatorId,
+    });
+    await postStockMovement({
+      organizationId: orgId,
+      warehouseId: whSource,
+      productId,
+      delta: '1',
+      movementType: 'adjustment',
+      referenceType: 'test',
+      referenceId: crypto.randomUUID(),
+      createdBy: creatorId,
+    });
+    const [updatedBalance] = await db
+      .select()
+      .from(schema.stockBalances)
+      .where(and(eq(schema.stockBalances.warehouseId, whSource), eq(schema.stockBalances.productId, productId)));
+    expect(updatedBalance?.quantity).toBe('7.000');
+    expect(updatedBalance?.unitCost).toBe('14.893333');
+
+    await postStockMovement({
+      organizationId: orgId,
+      warehouseId: whSource,
+      productId,
+      delta: '-1',
+      movementType: 'issue',
+      referenceType: 'test',
+      referenceId: crypto.randomUUID(),
+      createdBy: creatorId,
+    });
+    const transfer = await TransferService.create(orgId, creatorId, {
+      sourceWarehouseId: whSource,
+      destinationWarehouseId: whDest,
+      items: [{ productId, quantity: '2', unitId }],
+    });
+    await TransferService.dispatch(transfer.id, creatorId, orgId);
+    await TransferService.receive(transfer.id, approverId, orgId);
+
+    const balances = await db
+      .select()
+      .from(schema.stockBalances)
+      .where(eq(schema.stockBalances.productId, productId));
+    const sourceBalance = balances.find((row) => row.warehouseId === whSource);
+    const destinationBalance = balances.find((row) => row.warehouseId === whDest);
+    expect(sourceBalance?.quantity).toBe('4.000');
+    expect(sourceBalance?.unitCost).toBe('14.893333');
+    expect(destinationBalance?.quantity).toBe('2.000');
+    expect(destinationBalance?.unitCost).toBe('14.893333');
+
+    movements = await db
+      .select()
+      .from(schema.stockMovements)
+      .where(and(eq(schema.stockMovements.warehouseId, whDest), eq(schema.stockMovements.productId, productId)));
+    expect(movements).toHaveLength(1);
+    expect(movements[0]?.unitCost).toBe('14.893333');
+    [balance] = await db
+      .select()
+      .from(schema.stockBalances)
+      .where(and(eq(schema.stockBalances.warehouseId, whSource), eq(schema.stockBalances.productId, productId)));
+    expect(balance?.unitCost).toBe('14.893333');
+  });
+
+  it('expires idempotency records on replay and prunes expired keys in bounded batches', async () => {
+    const expiredAt = new Date(Date.now() - 60_000);
+    const olderThanRetention = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+    const replayKey = `expired-replay-${run}`;
+    const pruneKeys = [`expired-prune-a-${run}`, `expired-prune-b-${run}`, `expired-prune-c-${run}`];
+
+    await db.insert(schema.idempotencyKeys).values([
+      {
+        organizationId: orgId,
+        requestKey: replayKey,
+        endpoint: 'POST /test',
+        requestHash: 'hash',
+        responseCode: 200,
+        responseBody: '{}',
+        createdAt: olderThanRetention,
+        expiresAt: expiredAt,
+      },
+      ...pruneKeys.map((requestKey) => ({
+        organizationId: orgId,
+        requestKey,
+        endpoint: 'POST /test',
+        requestHash: 'hash',
+        responseCode: 200,
+        responseBody: '{}',
+        createdAt: olderThanRetention,
+        expiresAt: expiredAt,
+      })),
+    ]);
+
+    const replay = await db.transaction((tx) =>
+      getIdempotencyReplay(
+        tx,
+        orgId,
+        { key: replayKey, endpoint: 'POST /test', requestHash: 'hash' },
+        () => ({ cached: true }),
+      ),
+    );
+    expect(replay).toBeUndefined();
+    expect(await pruneExpiredIdempotencyKeys(2)).toBe(2);
+    expect(await pruneExpiredIdempotencyKeys(2)).toBe(1);
+    expect(await pruneExpiredIdempotencyKeys(2)).toBe(0);
   });
 });

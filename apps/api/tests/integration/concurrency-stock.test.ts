@@ -8,7 +8,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { closeDb, getDb, schema } from '@stockflow/database';
-import { InsufficientStockError, postStockMovement } from '../../src/inventory/stock.js';
+import {
+  InsufficientStockError,
+  postStockMovement,
+  postStockMovements,
+  type StockPosting,
+} from '../../src/inventory/stock.js';
 
 const db = getDb();
 const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -192,6 +197,74 @@ describe('stock concurrency', () => {
       );
     expect(rows).toHaveLength(1);
     expect(Number(await balanceOf(p))).toBe(9);
+  });
+
+  it('C-08: concurrent multi-item postings lock products before the shared warehouse', async () => {
+    const products = [(await newProduct('c08a')), (await newProduct('c08b'))].sort();
+    let releaseWarehouse!: () => void;
+    let signalWarehouseLocked!: () => void;
+    const warehouseCanRelease = new Promise<void>((resolve) => {
+      releaseWarehouse = resolve;
+    });
+    const warehouseLocked = new Promise<void>((resolve) => {
+      signalWarehouseLocked = resolve;
+    });
+    const blocker = db.transaction(async (tx) => {
+      await tx
+        .select({ id: schema.warehouses.id })
+        .from(schema.warehouses)
+        .where(eq(schema.warehouses.id, warehouse))
+        .for('update');
+      signalWarehouseLocked();
+      await warehouseCanRelease;
+    });
+    await warehouseLocked;
+
+    const posting = (productId: string, delta: string): StockPosting => ({
+      organizationId: org,
+      warehouseId: warehouse,
+      productId,
+      delta,
+      movementType: 'receipt',
+      referenceType: 'test',
+      referenceId: productId,
+      createdBy: actor,
+    });
+    const postBatch = (orderedProducts: string[], delta: string) =>
+      db.transaction((tx) =>
+        postStockMovements(orderedProducts.map((productId) => posting(productId, delta)), tx),
+      );
+
+    const batches = [
+      postBatch(products, '1'),
+      postBatch([...products].reverse(), '2'),
+    ];
+
+    let lockWaitersObserved = false;
+    try {
+      const deadline = Date.now() + 5_000;
+      let waiting = 0;
+      while (Date.now() < deadline && waiting < 2) {
+        const [row] = await db.execute<{ waiting: number }>(sql`
+          select count(*)::int as waiting
+          from pg_stat_activity
+          where application_name = current_setting('application_name')
+            and wait_event_type = 'Lock'
+        `);
+        waiting = Number(row?.waiting ?? 0);
+        if (waiting < 2) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      lockWaitersObserved = waiting >= 2;
+    } finally {
+      releaseWarehouse();
+    }
+
+    await Promise.all([blocker, ...batches]);
+    expect(lockWaitersObserved).toBe(true);
+    for (const productId of products) {
+      expect(await balanceOf(productId)).toBe('3.000');
+      expect(await movementCount(productId)).toBe(2);
+    }
   });
 
   it('ODR-06: ledger rows cannot be updated or deleted', async () => {

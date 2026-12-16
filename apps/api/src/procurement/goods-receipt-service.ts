@@ -2,7 +2,12 @@ import { and, desc, eq, inArray, sql, count, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { CounterService } from '../inventory/counter.js';
 import { auditService } from '../inventory/audit.js';
-import { InactiveProductError, InactiveWarehouseError, postStockMovement } from '../inventory/stock.js';
+import {
+  InactiveProductError,
+  InactiveWarehouseError,
+  postStockMovements,
+  type StockPosting,
+} from '../inventory/stock.js';
 import { milliUnitsToDecimal, parseMilliUnits } from '../inventory/quantity.js';
 import { fail, ok, type Result } from '../shared/result.js';
 import {
@@ -239,6 +244,7 @@ export async function postGoodsReceipt(
     }
 
     // 4. Process stock (good/sellable quantity only; damaged goods are excluded from on-hand stock) and update PO items
+    const stockPostings: StockPosting[] = [];
     for (const grItem of grItems) {
       const poi = poItemsById.get(grItem.purchaseOrderItemId)!;
       const totalMilli = parseMilliUnits(grItem.quantity || '0');
@@ -246,18 +252,20 @@ export async function postGoodsReceipt(
       const goodMilli = totalMilli - dmgMilli;
 
       if (goodMilli > 0n) {
-        await postStockMovement({
+        stockPostings.push({
           organizationId: orgId,
           warehouseId: grn.warehouseId,
           productId: poi.productId,
           delta: milliUnitsToDecimal(goodMilli),
+          unitCost: poi.unitCost,
           movementType: 'receipt',
           referenceType: 'goods_receipt',
           referenceId: grn.id,
           createdBy: userId,
-        }, tx);
+        });
       }
     }
+    await postStockMovements(stockPostings, tx);
 
     for (const [poiId, sumTotal] of totalsByPoi.entries()) {
       if (sumTotal > 0n) {
@@ -383,7 +391,7 @@ export async function cancelGoodsReceipt(
       tx,
       orgId,
       context,
-      (body) => parseCachedRow<GoodsReceiptRow>(body, orgId),
+      (body) => parseCachedRow<GoodsReceiptRow>(body, orgId, ['receivedAt']),
     );
     if (cached) return ok(cached);
     if (grn.status !== 'recorded') return fail(409, 'INVALID_STATE_TRANSITION', 'Only recorded GRNs can be cancelled');
@@ -412,7 +420,7 @@ export async function cancelGoodsReceipt(
         return ok(await resolveIdempotencyRace(
           orgId,
           context,
-          (body) => parseCachedRow<GoodsReceiptRow>(body, orgId),
+          (body) => parseCachedRow<GoodsReceiptRow>(body, orgId, ['receivedAt']),
         ));
       } catch (raceError) {
         if (raceError instanceof IdempotencyError) {

@@ -1,7 +1,11 @@
 import { getDb, schema } from '@stockflow/database';
 import { eq, and, inArray } from 'drizzle-orm';
 import { CounterService } from './counter.js';
-import { postStockMovement } from './stock.js';
+import {
+  InactiveWarehouseError,
+  postStockMovements,
+  type StockPosting,
+} from './stock.js';
 import { AuditService } from './audit.js';
 import { parseMilliUnits } from './quantity.js';
 import {
@@ -141,12 +145,13 @@ export class TransferService {
         tx,
         organizationId,
         idempotency,
-        (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+        (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId, ['createdAt', 'updatedAt', 'dispatchedAt', 'receivedAt']),
       );
       if (cached) return cached;
       if (transfer.status !== 'draft') throw new TransferError(400, 'INVALID_STATE', 'Only draft transfers can be dispatched');
 
-      // Lock destination warehouse FOR UPDATE and verify it is active so stock cannot be stranded (F10)
+      // Check destination state here; postStockMovements locks both warehouses
+      // after all product locks, preserving the stock lock order (F10).
       const [dstWh] = await tx
         .select({ id: schema.warehouses.id, isActive: schema.warehouses.isActive })
         .from(schema.warehouses)
@@ -156,8 +161,7 @@ export class TransferService {
             eq(schema.warehouses.organizationId, organizationId),
           ),
         )
-        .limit(1)
-        .for('update');
+        .limit(1);
       if (!dstWh || !dstWh.isActive) {
         throw new TransferError(409, 'CONFLICT', 'Destination warehouse is inactive');
       }
@@ -166,19 +170,28 @@ export class TransferService {
         .sort((a, b) => a.productId.localeCompare(b.productId) || a.unitId.localeCompare(b.unitId));
       const docNo = await CounterService.increment(tx, organizationId, 'TRF', new Date().getFullYear());
 
-      // 1. Deduct from Source Warehouse
-      for (const item of items) {
-        // Use postStockMovement logic: deduct qty (negative delta)
-        await postStockMovement({
-          organizationId,
-          warehouseId: transfer.sourceWarehouseId,
-          productId: item.productId,
-          delta: `-${item.quantity}`,
-          movementType: 'transfer_out',
-          referenceType: 'stock_transfer',
-          referenceId: transfer.id,
-          createdBy: userId,
-        }, tx);
+      const postings: StockPosting[] = items.map((item) => ({
+        organizationId,
+        warehouseId: transfer.sourceWarehouseId,
+        productId: item.productId,
+        delta: `-${item.quantity}`,
+        movementType: 'transfer_out',
+        referenceType: 'stock_transfer',
+        referenceId: transfer.id,
+        createdBy: userId,
+      }));
+      try {
+        await postStockMovements(postings, tx, {
+          additionalWarehouseIds: [transfer.destinationWarehouseId],
+        });
+      } catch (error) {
+        if (
+          error instanceof InactiveWarehouseError
+          && error.warehouseId === transfer.destinationWarehouseId
+        ) {
+          throw new TransferError(409, 'CONFLICT', 'Destination warehouse is inactive');
+        }
+        throw error;
       }
 
       const [updated] = await tx.update(schema.stockTransfers)
@@ -216,7 +229,7 @@ export class TransferService {
         return resolveIdempotencyRace(
           organizationId,
           idempotency,
-          (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+          (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId, ['createdAt', 'updatedAt', 'dispatchedAt', 'receivedAt']),
         );
       }
       throw error;
@@ -237,7 +250,7 @@ export class TransferService {
         tx,
         organizationId,
         idempotency,
-        (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+        (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId, ['createdAt', 'updatedAt', 'dispatchedAt', 'receivedAt']),
       );
       if (cached) return cached;
       if (transfer.status !== 'dispatched') throw new TransferError(400, 'INVALID_STATE', 'Only dispatched transfers can be received');
@@ -245,19 +258,58 @@ export class TransferService {
       const items = (await tx.select().from(schema.stockTransferItems).where(eq(schema.stockTransferItems.stockTransferId, id)))
         .sort((a, b) => a.productId.localeCompare(b.productId) || a.unitId.localeCompare(b.unitId));
 
-      // 2. Add to Destination Warehouse
-      for (const item of items) {
-        await postStockMovement({
+      const dispatchedMovements = await tx
+        .select({
+          productId: schema.stockMovements.productId,
+          unitCost: schema.stockMovements.unitCost,
+        })
+        .from(schema.stockMovements)
+        .where(and(
+          eq(schema.stockMovements.organizationId, organizationId),
+          eq(schema.stockMovements.referenceType, 'stock_transfer'),
+          eq(schema.stockMovements.referenceId, transfer.id),
+          eq(schema.stockMovements.movementType, 'transfer_out'),
+        ));
+      const dispatchedCosts = new Map(
+        dispatchedMovements.map((movement) => [movement.productId, movement.unitCost]),
+      );
+      if (items.some((item) => !dispatchedCosts.has(item.productId))) {
+        throw new TransferError(409, 'COST_BASIS_UNAVAILABLE', 'Transfer dispatch stock movements are missing');
+      }
+      const legacyProductIds = [...new Set(
+        items
+          .filter((item) => dispatchedCosts.get(item.productId) == null)
+          .map((item) => item.productId),
+      )];
+      const legacyProducts = legacyProductIds.length > 0
+        ? await tx
+          .select({ id: schema.products.id, unitCost: schema.products.unitCost })
+          .from(schema.products)
+          .where(and(
+            eq(schema.products.organizationId, organizationId),
+            inArray(schema.products.id, legacyProductIds),
+          ))
+        : [];
+      const legacyCosts = new Map(legacyProducts.map((product) => [product.id, product.unitCost]));
+
+      const postings: StockPosting[] = items.map((item) => {
+        const unitCost = dispatchedCosts.get(item.productId) ?? legacyCosts.get(item.productId);
+        if (unitCost === undefined) {
+          throw new TransferError(409, 'COST_BASIS_UNAVAILABLE', 'Transfer dispatch cost is unavailable');
+        }
+        return {
           organizationId,
           warehouseId: transfer.destinationWarehouseId,
           productId: item.productId,
           delta: item.quantity,
+          unitCost,
           movementType: 'transfer_in',
           referenceType: 'stock_transfer',
           referenceId: transfer.id,
           createdBy: userId,
-        }, tx);
-      }
+        };
+      });
+      await postStockMovements(postings, tx);
 
       const [updated] = await tx.update(schema.stockTransfers)
         .set({ 
@@ -293,7 +345,7 @@ export class TransferService {
         return resolveIdempotencyRace(
           organizationId,
           idempotency,
-          (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+          (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId, ['createdAt', 'updatedAt', 'dispatchedAt', 'receivedAt']),
         );
       }
       throw error;
@@ -314,7 +366,7 @@ export class TransferService {
         tx,
         organizationId,
         idempotency,
-        (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+        (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId, ['createdAt', 'updatedAt', 'dispatchedAt', 'receivedAt']),
       );
       if (cached) return cached;
       if (transfer.status !== 'draft') {
@@ -355,7 +407,7 @@ export class TransferService {
         return resolveIdempotencyRace(
           organizationId,
           idempotency,
-          (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId),
+          (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId, ['createdAt', 'updatedAt', 'dispatchedAt', 'receivedAt']),
         );
       }
       throw error;

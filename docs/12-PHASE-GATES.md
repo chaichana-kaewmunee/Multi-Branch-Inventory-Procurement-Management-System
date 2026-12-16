@@ -94,7 +94,7 @@ features until it passes (proposal §11).
 - [x] Partial receiving works; PO status transitions correctly (BR-050).
       Verified: `tests/integration/goods-receipt-http.test.ts` (partial receipt -> `partially_received`, full receipt -> `fully_received`).
 - [x] Over-receive rejected (BR-042); damaged qty policy per ODR-16.
-      Verified: `tests/integration/goods-receipt-http.test.ts` (`409 OVER_RECEIVE_REJECTED` on over-receive; damaged qty counted in received total and stock movement per ODR-16 / BR-043).
+      Verified: `tests/integration/goods-receipt-http.test.ts` (`409 OVER_RECEIVE_REJECTED`) and `tests/integration/data-integrity-invariants.test.ts` (damaged qty counts against PO but is excluded from stock and valuation).
 - [x] Idempotent posting (SEC-12/13); C-03/C-05 pass.
       Verified: `tests/integration/goods-receipt-http.test.ts` (SEC-12 same `Idempotency-Key` returns same result with single stock effect; SEC-13 different key returns `409 INVALID_STATE_TRANSITION`) and `tests/integration/goods-receipt-concurrency.test.ts` (C-03 concurrent retry with same key produces 1 movement; C-05 concurrent GRNs at over-receive edge allow 1 and reject 1 with `OVER_RECEIVE_REJECTED`).
 - [x] Audit trail covers the whole workflow.

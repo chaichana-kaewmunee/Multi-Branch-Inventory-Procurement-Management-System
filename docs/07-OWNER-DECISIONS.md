@@ -53,12 +53,13 @@ For each ODR, reply with the number and either **accept the default**,
 
 ## ODR-07 — Inventory costing (WAC)
 - **Question:** Implement weighted average cost in V1?
-- **Default:** **Defer WAC to V2.** V1 keeps `unit_cost` on product and PO
-  lines as an informational field; stock valuation report multiplies
-  balance × product.unit_cost. Rationale: WAC touches every posting path and
-  needs a precise policy (returns, transfers, adjustments) — high risk for
-  little portfolio value vs. getting the ledger/concurrency core perfect.
-- **Status:** ACCEPTED (default confirmed by owner: WAC deferred to V2)
+- **Decision:** Implement moving weighted-average cost per product and
+  warehouse. Good GRN quantity uses the PO line cost; damaged quantity is not
+  added to on-hand stock; transfers carry the source warehouse's WAC; positive
+  adjustments use the current WAC, falling back to product unit cost when no
+  prior balance cost exists; issues retain the current WAC. All balance and
+  ledger cost updates are atomic with the stock posting.
+- **Status:** ACCEPTED (owner selected moving weighted average for V1)
 
 ## ODR-08 — Approval workflow depth
 - **Question:** Single-step or configurable multi-step approvals?
@@ -114,13 +115,11 @@ For each ODR, reply with the number and either **accept the default**,
 
 ## ODR-16 — Damaged goods handling (GRN)
 - **Question:** What happens to `damaged_quantity` on a GRN?
-- **Default:** Damaged quantity counts against ordered quantity (prevents
-  re-receiving) and enters the destination warehouse as normal stock (V1
-  simplification: quarantine locations deferred). Alternative: damaged goods
-  do not enter stock; they are recorded only.
-- **Recommendation:** enter as normal stock, keep a flag on the movement —
-  simplest correct ledger behavior.
-- **Status:** PROPOSED
+- **Decision:** Damaged quantity counts against ordered quantity so it cannot
+  be re-received, but is excluded from sellable on-hand stock and inventory
+  valuation. The GRN retains the damaged quantity for audit; quarantine,
+  disposal, and supplier-claim workflows are deferred.
+- **Status:** ACCEPTED (owner confirmed damaged goods are excluded from stock)
 
 ## ODR-17 — Purchase requisitions
 - **Question:** Include the requisition (PR) stage in V1?
@@ -168,3 +167,16 @@ For each ODR, reply with the number and either **accept the default**,
   branch user may initiate an outbound transfer to another branch, but only
   a destination-branch user may complete receipt.
 - **Status:** ACCEPTED (confirmed by owner on 2026-12-15)
+
+## ODR-24 — Idempotency response retention
+- **Question:** How long may a completed idempotent request be replayed?
+- **Decision:** Retain responses for 30 days. After expiry, the old key is
+  removed and may be used for a new request. Expired records are pruned in
+  bounded batches, while active row locks are skipped.
+- **Status:** ACCEPTED (owner selected 30 days)
+
+## ODR-25 — Dashboard snapshot consistency
+- **Question:** Should dashboard metrics share one database snapshot?
+- **Decision:** Yes. Return all dashboard metrics from one SQL statement so
+  PostgreSQL evaluates them against one statement-level snapshot.
+- **Status:** ACCEPTED (owner selected one consistent snapshot)

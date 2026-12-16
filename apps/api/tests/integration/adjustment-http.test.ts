@@ -20,6 +20,7 @@ let branchA: string;
 let unitA: string;
 let unitB: string;
 let warehouseA: string;
+let warehouseB: string;
 
 async function roleId(name: string): Promise<string> {
   const [row] = await db
@@ -104,11 +105,20 @@ beforeAll(async () => {
     .values({ organizationId: orgB, name: `pcs-b-${run}`, dimension: 'unit' })
     .returning({ id: schema.productUnits.id });
   unitB = uB!.id;
+  const [brB] = await db
+    .insert(schema.branches)
+    .values({ organizationId: orgB, name: 'Other', code: `MB${run}` })
+    .returning({ id: schema.branches.id });
   const [wh] = await db
     .insert(schema.warehouses)
     .values({ organizationId: orgA, branchId: branchA, code: `WA${run}`, name: 'WH A' })
     .returning({ id: schema.warehouses.id });
   warehouseA = wh!.id;
+  const [otherWarehouse] = await db
+    .insert(schema.warehouses)
+    .values({ organizationId: orgB, branchId: brB!.id, code: `WB${run}`, name: 'WH B' })
+    .returning({ id: schema.warehouses.id });
+  warehouseB = otherWarehouse!.id;
 });
 
 afterAll(async () => {
@@ -258,7 +268,14 @@ describe('Adjustment HTTP', () => {
     
   const [adjB] = await db
     .insert(schema.inventoryAdjustments)
-    .values({ organizationId: orgB, warehouseId: warehouseA, reason: 'Foreign', createdBy: crypto.randomUUID(), documentNo: 'DRAFT', status: 'draft' })
+    .values({
+      organizationId: orgB,
+      warehouseId: warehouseB,
+      reason: 'Foreign',
+      createdBy: crypto.randomUUID(),
+      documentNo: 'DRAFT',
+      status: 'draft',
+    })
     .returning({ id: schema.inventoryAdjustments.id });
 
     const res = await req('POST', `/inventory/adjustments/${adjB!.id}/post`, s, orgA);

@@ -8,7 +8,8 @@
     "typecheck": "bunx tsc -b --noEmit",
     "lint": "bunx eslint .",
     "test:unit": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "idempotency:prune": "bun run scripts/prune-idempotency-keys.ts"
   },
   "dependencies": {
     "@elysiajs/cors": "^1.4.3",

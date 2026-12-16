@@ -83,11 +83,11 @@ Rules are numbered **BR-xxx** and are normative for implementation and tests.
 | BR-041 | Receiving/adjustment deltas may be negative only where semantically valid
            (adjustment decrease).                                              |
 | BR-042 | Over-receiving a PO line is rejected: `Σ received + Σ damaged ≤ ordered`.|
-| BR-043 | Damaged quantity counts toward the received amount and enters stock
-           (V1 simplification; revisit ODR-16).                                |
+| BR-043 | Damaged quantity counts toward the received amount but is excluded from
+           sellable on-hand stock and valuation (ODR-16).                       |
 | BR-044 | Transfer dispatch requires `quantity ≥ transfer qty` at source.        |
-| BR-045 | Rounding: quantities use 3 decimals; money 2 decimals, half-up at the
-           document level.                                                      |
+| BR-045 | Quantities use 3 decimals; WAC uses 6 decimal places; reported monetary
+           totals round half-up to 2 decimals.                                  |
 
 ---
 
@@ -178,8 +178,8 @@ Default roles (system-seeded per org):
 | ------ | ----------------------------------------------------------------------- |
 | BR-050 | PO received % = Σ posted GRN received / Σ ordered; ≥ 1 line fully
            received → `partially_received`; all lines complete → `fully_received`.|
-| BR-051 | Stock value (V1) = Σ (balance.quantity × product.unit_cost). Costing
-           method (WAC) deferred per ODR-07.                                    |
+| BR-051 | Stock value = Σ (balance.quantity × per-warehouse moving WAC); new
+           GRN stock uses PO line cost and transfers carry source WAC (ODR-07). |
 | BR-052 | Stock aging bucket by days since last `receipt` movement of the product
            (0–30, 31–60, 61–90, 90+).                                           |
 | BR-053 | Count variance = counted − expected (snapshot at count creation).      |
@@ -200,8 +200,7 @@ Default roles (system-seeded per org):
 
 ## 10. Open Rule Questions (owner to confirm)
 
-1. BR-043: damaged goods entering stock as normal quantity — acceptable for V1?
-2. BR-010: is `quantity ≤ reorder_point` the right trigger (vs `<`)?
-3. BR-024: confirm self-approval is blocked for PO, transfer and adjustment.
-4. Should a fully received PO auto-close, or stay `fully_received` until a
+1. BR-010: is `quantity ≤ reorder_point` the right trigger (vs `<`)?
+2. BR-024: confirm self-approval is blocked for PO, transfer and adjustment.
+3. Should a fully received PO auto-close, or stay `fully_received` until a
    user closes it? (Default: stays; manual close only.)

@@ -45,6 +45,7 @@ semantics*. Therefore:
 | Doc numbers      | Format, per-org sequence isolation (counter logic, mocked store)|
 | Low stock        | ≤ reorder_point triggers flag; 0 reorder_point never flags     |
 | Variance math    | counted − expected; aging bucket boundaries (30/60/90)        |
+| Idempotency cache | Explicit date-field revival; malformed cached dates rejected |
 | Error mapping    | Domain error → HTTP code mapping table                       |
 
 ## 4. Integration Tests (API + PostgreSQL)
@@ -124,6 +125,10 @@ development and deployment.
 
 ### 4.1 Inventory core
 - Receive 10 → balance +10, one movement `receipt`.
+- Receipt WAC uses PO line cost; damaged receipt quantity counts against the
+  PO but is excluded from on-hand stock and valuation.
+- Per-warehouse weighted average updates atomically; adjustment fallback,
+  issue-cost preservation, and transfer-cost carry-forward are verified.
 - Adjustment −5 → balance −5, movement `adjustment_decrease`.
 - Issue/adjust below zero → 409 INSUFFICIENT_STOCK, balance unchanged, **no
   movement row written**.
@@ -175,10 +180,13 @@ against real PG.
 | C-05| Two GRNs for same PO line at the edge of over-receive| Combined ≤ ordered; one rejected  |
 | C-06| Document number generation under concurrent creation| Unique, gapless per org            |
 | C-07| Balance row upsert race (first receipt of a product)| Exactly one row; both effects applied |
+| C-08| Concurrent multi-item postings with reverse input order| Both complete without deadlock     |
 
 Implementation notes: use multiple pooled clients, run inside one test with
 Promise.all; assert with reconciliation SQL afterwards. Retryable serialization
-failures retried explicitly (documented policy).
+failures retried explicitly (documented policy). Multi-item stock posting locks
+all products by ascending ID before locking warehouses by ascending ID; callers
+must post the full batch rather than loop single-item postings.
 
 ## 6. E2E Tests (Playwright)
 
@@ -208,12 +216,15 @@ Critical user journeys (headless against docker-compose stack):
 | Typecheck           | `bunx tsc -b --noEmit` (or `tsc -b`)     |
 | Lint                | `bun run lint`                           |
 | Unit tests          | `bun run test:unit`                      |
-| Integration tests   | `bun run test:integration` (CI runs it in the isolated PostgreSQL 17 Compose runner) |
+| Integration tests   | `bun run test:integration` inside the isolated runner (locally use `.\scripts\test-database-compose.ps1 -Action Test`) |
 | Build               | `bun run build`                          |
 | Migration check     | apply all migrations to clean DB → pass  |
 | Reconciliation check| reconciliation SQL returns 0 rows after suite |
 
 E2E + security suite run nightly and before each gate review.
+Running the Vitest command directly on the host without the isolated runner
+environment intentionally fails with `STOCKFLOW_TEST_DATABASE=1 is required`;
+the guard prevents accidental use of development or production databases.
 
 ## 9. Definition of "Tested"
 

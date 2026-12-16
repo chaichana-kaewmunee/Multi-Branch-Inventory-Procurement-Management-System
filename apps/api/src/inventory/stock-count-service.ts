@@ -244,7 +244,7 @@ export async function submitStockCount(
       orgId,
       idempotency,
       (body) => parseCachedObject(body, (value): value is { stockCount: StockCountRow; items: StockCountItemRow[] } =>
-        isStockCountBundle(value, orgId)),
+        isStockCountBundle(value, orgId), ['createdAt']),
     );
     if (cached) return ok(cached);
     if (!['draft', 'counting'].includes(sc.status)) {
@@ -314,7 +314,7 @@ export async function submitStockCount(
        orgId,
        idempotency,
        (body) => parseCachedObject(body, (value): value is { stockCount: StockCountRow; items: StockCountItemRow[] } =>
-         isStockCountBundle(value, orgId)),
+         isStockCountBundle(value, orgId), ['createdAt']),
      ));
     }
     throw error;
@@ -341,7 +341,7 @@ export async function reconcileStockCount(
       orgId,
       idempotency,
       (body) => parseCachedObject(body, (value): value is { stockCount: StockCountRow; adjustmentId: string | null } =>
-        isReconcileResult(value, orgId)),
+        isReconcileResult(value, orgId), ['createdAt']),
     );
     if (cached) return ok(cached);
     if (sc.status !== 'submitted') {
@@ -429,7 +429,7 @@ export async function reconcileStockCount(
        orgId,
        idempotency,
        (body) => parseCachedObject(body, (value): value is { stockCount: StockCountRow; adjustmentId: string | null } =>
-         isReconcileResult(value, orgId)),
+         isReconcileResult(value, orgId), ['createdAt']),
      ));
     }
     throw error;
@@ -455,7 +455,7 @@ export async function cancelStockCount(
       tx,
       orgId,
       idempotency,
-      (body) => parseCachedRow<StockCountRow>(body, orgId),
+      (body) => parseCachedRow<StockCountRow>(body, orgId, ['createdAt']),
     );
     if (cached) return ok(cached);
     if (!['draft', 'counting', 'submitted'].includes(sc.status)) {
@@ -488,7 +488,7 @@ export async function cancelStockCount(
      return ok(await resolveIdempotencyRace(
        orgId,
        idempotency,
-       (body) => parseCachedRow<StockCountRow>(body, orgId),
+       (body) => parseCachedRow<StockCountRow>(body, orgId, ['createdAt']),
      ));
     }
     throw error;

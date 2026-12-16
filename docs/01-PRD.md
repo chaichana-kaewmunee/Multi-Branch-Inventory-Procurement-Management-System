@@ -114,11 +114,13 @@ promised features.
 
 ## 7. Open Product Questions (for owner)
 
-1. Costing: implement weighted average cost in V1, or defer cost tracking
-   (recommended default: defer to V2 — see ODR-07)?
-2. Over-receiving policy: reject above PO quantity (default) or allow with a
+Moving weighted-average costing is accepted for V1; damaged goods count
+against PO receipt quantity but are excluded from sellable stock. See
+ODR-07 and ODR-16.
+
+1. Over-receiving policy: reject above PO quantity (default) or allow with a
    tolerance percentage?
-3. Approval chains: single-step approval only (default), or configurable
+2. Approval chains: single-step approval only (default), or configurable
    multi-step?
-4. Should stocktaking support counting by product list filter (default: yes,
+3. Should stocktaking support counting by product list filter (default: yes,
    by warehouse + category)?

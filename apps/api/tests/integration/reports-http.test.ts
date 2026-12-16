@@ -7,7 +7,7 @@ import { postStockMovement } from '../../src/inventory/stock.js';
 import { createPurchaseOrder, transitionPurchaseOrder } from '../../src/procurement/purchase-order-service.js';
 import { reportRoutes } from '../../src/routes/reports.js';
 import { auditRoutes } from '../../src/routes/audit.js';
-import { escapeCsvCell } from '../../src/reports/service.js';
+import { escapeCsvCell, getInventoryValuation } from '../../src/reports/service.js';
 
 const db = getDb();
 const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -282,6 +282,27 @@ describe('Reports, CSV export, and Audit HTTP', () => {
     expect(text).not.toContain(`R2W${run}`);
   });
 
+  it('values inventory from per-warehouse WAC instead of the current product cost', async () => {
+    await postStockMovement({
+      organizationId: orgA,
+      warehouseId: warehouseA,
+      productId: productA,
+      delta: '2',
+      unitCost: '9',
+      movementType: 'receipt',
+      referenceType: 'test',
+      referenceId: crypto.randomUUID(),
+      createdBy: (await userWithRole('wac-value', 'manager')).userId,
+    });
+
+    const valuation = await getInventoryValuation(orgA, new Set([warehouseA]), {
+      warehouseId: warehouseA,
+    });
+    const item = valuation.items.find((row) => row.productId === productA);
+    expect(item?.unitCost).toBe('23.55');
+    expect(item?.totalValue).toBe('518.00');
+  });
+
   it('audit-logs, notifications, and audit/reconcile work with tenant isolation', async () => {
     const sAud = await userWithRole('aud-log', 'auditor');
     const sOwnerA = await userWithRole('own-log', 'owner', orgA, false);
@@ -314,7 +335,7 @@ describe('Reports, CSV export, and Audit HTTP', () => {
     expect(wideRec.data.totalRows).toBe(3);
 
     const wideReports = await req('GET', '/api/v1/reports/stock-movements', sOrgWide, orgA);
-    expect(((await wideReports.json()) as { data: { total: number } }).data.total).toBe(3);
+    expect(((await wideReports.json()) as { data: { total: number } }).data.total).toBe(4);
 
     const [notif] = await db
       .insert(schema.notifications)
@@ -336,12 +357,13 @@ describe('Reports, CSV export, and Audit HTTP', () => {
       warehouseId: warehouseB,
       productId: productLow,
       quantity: '999999999999999.999',
+      unitCost: '0',
     });
 
     const owner = await userWithRole('aud-large-total', 'owner', orgA, false);
     const response = await req('GET', '/api/v1/reports/dashboard', owner, orgA);
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: { totalStockUnits: string } };
-    expect(body.data.totalStockUnits).toBe('1000000000000062.999');
+    expect(body.data.totalStockUnits).toBe('1000000000000064.999');
   });
 });

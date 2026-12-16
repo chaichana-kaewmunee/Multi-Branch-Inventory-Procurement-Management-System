@@ -20,6 +20,7 @@
     "lint:web": "bun run --cwd apps/web lint",
     "test:unit": "bun run --cwd apps/api test:unit",
     "test:integration": "bun run --cwd apps/api test:integration",
+    "db:idempotency:prune": "bun run --cwd apps/api idempotency:prune",
     "db:generate": "bun run --cwd database generate",
     "db:migrate": "bun run --cwd database migrate",
     "db:migrate:test": "bun run --cwd database migrate:test",

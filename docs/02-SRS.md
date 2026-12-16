@@ -83,7 +83,8 @@ Requirement IDs are referenced from the testing strategy and phase gates.
 | ----- | --------------------------------------------------------------------------- |
 | FR-701| PO documents: draft → submitted → approved/rejected → (partially) received
            → closed/cancelled. State transitions validated server-side.         |
-| FR-702| PO items reference product + ordered qty + unit cost (informational in V1). |
+| FR-702| PO items reference product + ordered qty + unit cost; posted good GRN
+           quantity uses PO line cost for weighted-average valuation.            |
 | FR-703| Only approved POs can be received against; only the same organization's
            products/suppliers may appear on a PO.                              |
 | FR-704| Cancellation is blocked once any quantity has been received.                |

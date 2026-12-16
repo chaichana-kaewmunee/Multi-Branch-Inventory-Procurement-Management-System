@@ -16,7 +16,7 @@ Impact/severity: Critical · High · Medium · Low
 | R-09 | Cross-branch access by scoped users    | Critical | Medium     | Branch scope filter; SEC-06/07 tests                                  | Security   |
 | R-10 | Performance degradation at scale     | Medium   | High       | Indexes per query plan; pagination mandatory; N+1 lint; EXPLAIN on hot queries | Performance|
 | R-11 | Windows/Bun toolchain friction         | Medium   | High       | Phase 1 smoke test of whole toolchain; docker-compose fallback for PG; document exact versions | Foundation |
-| R-12 | Scope creep (WAC, requisition, variants) | High  | High       | ODR-07/17/18/22 defer them; change requires owner sign-off            | Scope      |
+| R-12 | Scope creep (requisition, reservations, variants) | High  | High       | ODR-17/18/22 defer them; change requires owner sign-off                | Scope      |
 | R-13 | Solo-dev sequencing risk (frontend too early) | Medium | High | Roadmap order: domain → DB → backend → frontend                     | Planning   |
 | R-14 | Soft-delete consistency errors         | Medium   | Medium     | ODR-20: status-based, product with stock cannot deactivate            | Master data|
 | R-15 | Timezone/locale bugs in reports        | Medium   | Medium     | TIMESTAMPTZ everywhere; display-only conversion; test fixtures across TZ | Reports    |

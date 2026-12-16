@@ -33,10 +33,11 @@ stockflow/
 │   │   │       ├── stocktaking/
 │   │   │       ├── reports/
 │   │   │       └── audit/
+│   │   ├── scripts/                # scheduled maintenance tasks
 │   │   └── tests/
 │   │       ├── unit/                # Vitest, no DB
 │   │       ├── integration/         # real PostgreSQL (docker)
-│   │       ├── concurrency/        # C-01…C-07
+│   │       ├── concurrency/        # C-01…C-08
 │   │       └── fixtures/            # factories + two-org seed
 │   │
 │   └── web/                         # React + Vite frontend
@@ -63,7 +64,7 @@ stockflow/
 │   ├── seeds/                       # dev seed + demo org
 │   └── scripts/                     # reconciliation.sql, backup.sh
 │
-├── docs/                            # ← this planning set (00–12)
+├── docs/                            # ← this planning set (00–13)
 ├── infra/
 │   └── docker/                      # Dockerfiles (api, web), nginx conf
 ├── .github/workflows/               # CI: typecheck, lint, test, build

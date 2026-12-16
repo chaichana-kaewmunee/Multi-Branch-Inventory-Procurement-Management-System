@@ -43,12 +43,12 @@ function paginate(params: PaginationParams) {
 export async function getDashboardReport(orgId: string, scope: WarehouseScope, lowStockThreshold = 10) {
   const db = getDb();
 
-  const [prodCount] = await db
+  const activeProducts = db
     .select({ count: count() })
     .from(schema.products)
     .where(and(eq(schema.products.organizationId, orgId), eq(schema.products.status, 'active')));
 
-  const [whCount] = await db
+  const activeWarehouses = db
     .select({ count: count() })
     .from(schema.warehouses)
     .where(
@@ -59,12 +59,12 @@ export async function getDashboardReport(orgId: string, scope: WarehouseScope, l
       ),
     );
 
-  const [stockSum] = await db
+  const stockSum = db
     .select({ total: sql<string>`ROUND(COALESCE(SUM(${schema.stockBalances.quantity}), 0), 3)::text` })
     .from(schema.stockBalances)
     .where(and(eq(schema.stockBalances.organizationId, orgId), scopeFilter(schema.stockBalances.warehouseId, scope)));
 
-  const [openPoCount] = await db
+  const openPoCount = db
     .select({ count: count() })
     .from(schema.purchaseOrders)
     .where(
@@ -81,7 +81,7 @@ export async function getDashboardReport(orgId: string, scope: WarehouseScope, l
       : scope.size === 0
         ? sql`false`
         : sql`(${inArray(schema.stockTransfers.sourceWarehouseId, Array.from(scope))} OR ${inArray(schema.stockTransfers.destinationWarehouseId, Array.from(scope))})`;
-  const [pendingTrfCount] = await db
+  const pendingTrfCount = db
     .select({ count: count() })
     .from(schema.stockTransfers)
     .where(
@@ -92,7 +92,7 @@ export async function getDashboardReport(orgId: string, scope: WarehouseScope, l
       ),
     );
 
-  const [lowStock] = await db
+  const lowStock = db
     .select({ count: count() })
     .from(schema.stockBalances)
     .where(
@@ -103,19 +103,29 @@ export async function getDashboardReport(orgId: string, scope: WarehouseScope, l
       ),
     );
 
-  const [movementCount] = await db
+  const movementCount = db
     .select({ count: count() })
     .from(schema.stockMovements)
     .where(and(eq(schema.stockMovements.organizationId, orgId), scopeFilter(schema.stockMovements.warehouseId, scope)));
 
+  const [summary] = await db.select({
+    activeProducts: sql<number>`(${activeProducts})::int`,
+    activeWarehouses: sql<number>`(${activeWarehouses})::int`,
+    totalStockUnits: sql<string>`(${stockSum})`,
+    openPurchaseOrders: sql<number>`(${openPoCount})::int`,
+    pendingTransfers: sql<number>`(${pendingTrfCount})::int`,
+    lowStockItems: sql<number>`(${lowStock})::int`,
+    totalMovements: sql<number>`(${movementCount})::int`,
+  }).from(sql`(SELECT 1) AS dashboard_snapshot`);
+
   return {
-    activeProducts: prodCount?.count ?? 0,
-    activeWarehouses: whCount?.count ?? 0,
-    totalStockUnits: stockSum?.total ?? '0.000',
-    openPurchaseOrders: openPoCount?.count ?? 0,
-    pendingTransfers: pendingTrfCount?.count ?? 0,
-    lowStockItems: lowStock?.count ?? 0,
-    totalMovements: movementCount?.count ?? 0,
+    activeProducts: summary?.activeProducts ?? 0,
+    activeWarehouses: summary?.activeWarehouses ?? 0,
+    totalStockUnits: summary?.totalStockUnits ?? '0.000',
+    openPurchaseOrders: summary?.openPurchaseOrders ?? 0,
+    pendingTransfers: summary?.pendingTransfers ?? 0,
+    lowStockItems: summary?.lowStockItems ?? 0,
+    totalMovements: summary?.totalMovements ?? 0,
   };
 }
 
@@ -143,8 +153,12 @@ export async function getInventoryValuation(
       sku: schema.products.sku,
       productName: schema.products.name,
       quantity: schema.stockBalances.quantity,
-      unitCost: sql<string>`ROUND(${schema.products.unitCost}, 2)::text`,
-      totalValue: sql<string>`ROUND(${schema.stockBalances.quantity} * ${schema.products.unitCost}, 2)::text`,
+      unitCost: sql<string>`ROUND(COALESCE(${schema.stockBalances.unitCost}, ${schema.products.unitCost}), 2)::text`,
+      totalValue: sql<string>`ROUND(
+        ${schema.stockBalances.quantity}
+        * COALESCE(${schema.stockBalances.unitCost}, ${schema.products.unitCost}),
+        2
+      )::text`,
     })
     .from(schema.stockBalances)
     .innerJoin(
@@ -176,7 +190,10 @@ export async function getInventoryValuation(
   const [summary] = await db
     .select({
       totalUnits: sql<string>`COALESCE(SUM(${schema.stockBalances.quantity}), 0.000)::text`,
-      totalValue: sql<string>`COALESCE(ROUND(SUM(${schema.stockBalances.quantity} * ${schema.products.unitCost}), 2), 0.00)::text`,
+      totalValue: sql<string>`COALESCE(ROUND(SUM(
+        ${schema.stockBalances.quantity}
+        * COALESCE(${schema.stockBalances.unitCost}, ${schema.products.unitCost})
+      ), 2), 0.00)::text`,
     })
     .from(schema.stockBalances)
     .innerJoin(

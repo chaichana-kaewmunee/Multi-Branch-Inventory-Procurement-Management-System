@@ -105,6 +105,14 @@ bun audit                   # 0 Critical / 0 High
 Current verification counts and run provenance are maintained in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 Historical reports remain in [Phase Gates](docs/12-PHASE-GATES.md) and [Security Remediation Report](docs/security/SECURITY_REMEDIATION_REPORT.md); they must not be interpreted as the current CI status.
 
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for the full text.
+
+The MIT License applies to this project's original code and documentation. Third-party
+dependencies, assets, and other included materials remain under their respective
+licenses; consult their package metadata and notices.
+
 ## Architecture & Documentation (`docs/`)
 
 > **Source of Truth:** [Verification Evidence](docs/VERIFICATION.md) is authoritative for current test counts and provenance; [Security Regression Matrix](docs/security/SECURITY_REGRESSION_MATRIX.md) tracks security remediation. [Phase Gates](docs/12-PHASE-GATES.md) and documents `01`–`13` preserve project and historical gate evidence.

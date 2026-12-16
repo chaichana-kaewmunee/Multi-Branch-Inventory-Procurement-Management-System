@@ -13,4 +13,4 @@ const configuration = requireTestDatabaseConfiguration();
 requireExpectedTestDatabaseIdentity(configuration);
 
 delete process.env.DATABASE_URL;
-await import('./migrate.ts');
+await import('./migrate.js');

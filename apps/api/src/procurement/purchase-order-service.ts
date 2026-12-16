@@ -274,7 +274,7 @@ export async function transitionPurchaseOrder(
       tx,
       orgId,
       options.idempotency,
-      (body) => parseCachedRow<PurchaseOrderRow>(body, orgId),
+      (body) => parseCachedRow<PurchaseOrderRow>(body, orgId, ['createdAt', 'expectedDate']),
     );
     if (cached) return ok(cached);
 
@@ -342,7 +342,7 @@ export async function transitionPurchaseOrder(
        return ok(await resolveIdempotencyRace(
          orgId,
          options.idempotency,
-         (body) => parseCachedRow<PurchaseOrderRow>(body, orgId),
+         (body) => parseCachedRow<PurchaseOrderRow>(body, orgId, ['createdAt', 'expectedDate']),
        ));
      } catch (raceError) {
        if (raceError instanceof IdempotencyError) {

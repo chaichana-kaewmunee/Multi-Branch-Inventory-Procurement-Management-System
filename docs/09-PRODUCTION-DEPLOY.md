@@ -74,6 +74,16 @@ gunzip -c /var/backups/stockflow/stockflow_YYYYMMDDTHHMMSSZ.sql.gz \
   | docker exec -i stockflow-db psql -U stockflow -d stockflow
 ```
 
+### Idempotency-key cleanup
+Idempotency responses are retained for 30 days. Schedule the bounded cleanup
+daily from the application repository root; the script uses `DATABASE_URL`
+from the production `.env`:
+```bash
+# Example cron entry (adjust the deployment path and log location):
+0 3 * * * cd /opt/stockflow && set -a && . ./.env && set +a && bun run db:idempotency:prune >> /var/log/stockflow-idempotency-prune.log 2>&1
+```
+The cleanup skips rows locked by active requests and can be safely rerun.
+
 ## 7. Post-Deploy UAT Checklist (`https://stockflow.yourdomain.com` or `http://localhost:5173`)
 1. Sign in as `owner@stockflow.local` and verify Dashboard KPIs, Light/Dark Mode toggle, and TH/EN switch.
 2. Open a Purchase Order / GRN detail drawer → click **Print / PDF** and verify clean light print preview.

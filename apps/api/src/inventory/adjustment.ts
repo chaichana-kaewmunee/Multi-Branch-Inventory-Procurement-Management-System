@@ -2,7 +2,7 @@ import { getDb, schema } from '@stockflow/database';
 import { eq, and, inArray } from 'drizzle-orm';
 import { CounterService } from './counter.js';
 import { AuditService } from './audit.js';
-import { postStockMovement } from './stock.js';
+import { postStockMovements } from './stock.js';
 import {
   getIdempotencyReplay,
   IdempotencyRaceError,
@@ -93,7 +93,7 @@ export class AdjustmentService {
         tx,
         organizationId,
         idempotency,
-        (body) => parseCachedRow<typeof schema.inventoryAdjustments.$inferSelect>(body, organizationId),
+        (body) => parseCachedRow<typeof schema.inventoryAdjustments.$inferSelect>(body, organizationId, ['createdAt', 'postedAt']),
       );
       if (cached) return cached;
       if (adj.status !== 'draft') throw new Error('Adjustment is already posted or cancelled');
@@ -103,21 +103,19 @@ export class AdjustmentService {
 
       const docNo = await CounterService.increment(tx, organizationId, 'ADJ', new Date().getFullYear());
 
-      for (const item of items) {
-        await postStockMovement(
-          {
-            organizationId,
-            warehouseId: adj.warehouseId,
-            productId: item.productId,
-            delta: item.quantityChange,
-            movementType: 'adjustment',
-            referenceType: 'inventory_adjustment',
-            referenceId: adj.id,
-            createdBy: userId,
-          },
-          tx,
-        );
-      }
+      await postStockMovements(
+        items.map((item) => ({
+          organizationId,
+          warehouseId: adj.warehouseId,
+          productId: item.productId,
+          delta: item.quantityChange,
+          movementType: 'adjustment',
+          referenceType: 'inventory_adjustment',
+          referenceId: adj.id,
+          createdBy: userId,
+        })),
+        tx,
+      );
 
       const [updatedAdj] = await tx.update(schema.inventoryAdjustments)
         .set({ status: 'posted', documentNo: docNo, approvedBy: userId, postedAt: new Date() })
@@ -142,7 +140,7 @@ export class AdjustmentService {
         return resolveIdempotencyRace(
           organizationId,
           idempotency,
-          (body) => parseCachedRow<typeof schema.inventoryAdjustments.$inferSelect>(body, organizationId),
+          (body) => parseCachedRow<typeof schema.inventoryAdjustments.$inferSelect>(body, organizationId, ['createdAt', 'postedAt']),
         );
       }
       throw error;

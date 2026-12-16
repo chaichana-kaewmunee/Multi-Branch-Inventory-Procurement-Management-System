@@ -217,7 +217,7 @@ name VARCHAR(255) NOT NULL
 category_id FK NULL → product_categories
 unit_id FK → product_units
 reorder_point NUMERIC(18,3) NOT NULL DEFAULT 0
-unit_cost NUMERIC(18,3) NOT NULL DEFAULT 0     -- informational in V1 (ODR-07)
+unit_cost NUMERIC(18,3) NOT NULL DEFAULT 0     -- fallback cost for first balance cost (ODR-07)
 status VARCHAR(20) NOT NULL DEFAULT 'active'   -- active | inactive
 UNIQUE (organization_id, sku)
 ```
@@ -249,10 +249,17 @@ UNIQUE (organization_id, code)
 id UUID PK, organization_id FK
 warehouse_id FK, product_id FK
 quantity NUMERIC(18,3) NOT NULL DEFAULT 0 CHECK (quantity >= 0)
-in_transit_quantity NUMERIC(18,3) NOT NULL DEFAULT 0 CHECK (in_transit_quantity >= 0)
-updated_at TIMESTAMPTZ
+unit_cost NUMERIC(21,6) NULL CHECK (unit_cost IS NULL OR unit_cost >= 0)
+CHECK (quantity = 0 OR unit_cost IS NOT NULL)
+reserved_quantity NUMERIC(18,3) NOT NULL DEFAULT 0
+version INT NOT NULL DEFAULT 1
 UNIQUE (warehouse_id, product_id)
 ```
+`unit_cost` is the moving weighted-average cost for this product in this
+warehouse. A first positive adjustment falls back to `products.unit_cost`;
+receipts use their supplied cost, and issues retain the current balance WAC.
+For incoming quantity `q` at unit cost `c`, the balance stores
+`ROUND((old_quantity × old_WAC + q × c) / (old_quantity + q), 6)`.
 
 ### stock_movements  (append-only)
 ```
@@ -262,13 +269,18 @@ movement_type VARCHAR(30) NOT NULL
   -- receipt | issue | transfer_out | transfer_in | transfer_dispatch
   -- transfer_receive | adjustment_increase | adjustment_decrease
 quantity NUMERIC(18,3) NOT NULL CHECK (quantity <> 0)  -- signed (+in/−out)
-balance_after NUMERIC(18,3) NOT NULL              -- snapshot for fast audit
+unit_cost NUMERIC(21,6) NULL                      -- NULL only on legacy rows
 reference_type VARCHAR(50) NOT NULL               -- goods_receipt | stock_transfer | adjustment …
 reference_id UUID NOT NULL
 occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
 created_by UUID FK → users
 ```
-Index: `(organization_id, warehouse_id, product_id, occurred_at DESC)`.
+New movement rows require a non-negative `unit_cost`; the check is `NOT VALID`
+to preserve immutable historical movements that predate cost tracking. GRN
+receipts use PO line cost, damaged quantities are excluded from movement and
+on-hand stock, and transfer-in movements carry the dispatch movement's cost.
+Index: `(warehouse_id, product_id, created_at)` plus reference and organization
+time indexes.
 
 ### inventory_adjustments (+ items)
 ```
@@ -339,7 +351,7 @@ id, organization_id, user_id, type, title, body, link, read_at NULL, created_at
 ```
 id UUID PK, organization_id UUID, request_key VARCHAR(200), endpoint VARCHAR(200),
 request_hash TEXT NULL, response_code INTEGER, response_body TEXT,
-created_at TIMESTAMPTZ
+created_at TIMESTAMPTZ, expires_at TIMESTAMPTZ NOT NULL
 UNIQUE (organization_id, request_key)
 ```
 `request_hash` is nullable for compatibility with pre-existing records; requests
@@ -348,6 +360,16 @@ Apply migration `0017_idempotency_request_hash.sql` before starting application
 instances that write `request_hash`. During a mixed-version rollout, older
 instances may still create rows with a null hash; retries that reach the new
 application will safely fail with `IDEMPOTENCY_KEY_REUSED`.
+Responses expire 30 days after creation. Replay lazily deletes an expired key;
+the daily `bun run db:idempotency:prune` operation removes remaining expired
+rows in bounded, lock-skipping batches.
+
+Apply migration `0018_inventory_wac_and_tenant_constraints.sql` before
+deploying code that writes WAC. It seeds existing balance WAC from
+`products.unit_cost`; historical movement rows remain unchanged and retain a
+NULL cost because the ledger is append-only. The migration also adds
+cross-organization composite constraints for category, warehouse, adjustment,
+stock count, PO, and GRN relationships.
 
 ### document_counters
 ```

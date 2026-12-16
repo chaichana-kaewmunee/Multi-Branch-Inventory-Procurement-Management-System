@@ -192,8 +192,9 @@ Errors: `EMPTY_ITEMS`, `INVALID_STATE_TRANSITION`, `SELF_APPROVAL_BLOCKED`,
 Rules (server-side): PO must be `approved|partially_received`; per PO line
 `Σ(received) + Σ(damaged) ≤ ordered` else `OVER_RECEIVE_REJECTED`; GRN status
 `recorded` until `post`, which applies stock once (idempotent).
-`damaged` quantity enters the warehouse as its own stock (usable) — V1 policy
-simplification; alternatively rejected — see ODR-16.
+`damaged` quantity counts toward the PO receipt total but is excluded from
+sellable on-hand stock and valuation. It remains recorded on the GRN for audit;
+quarantine and supplier-claim workflows are deferred per ODR-16.
 
 ---
 

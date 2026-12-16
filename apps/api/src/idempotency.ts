@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '@stockflow/database';
+
+export const IDEMPOTENCY_RETENTION_DAYS = 30;
 
 export interface IdempotencyContext {
   key: string;
@@ -66,6 +68,12 @@ export async function getIdempotencyReplay<T>(
     ))
     .for('update');
   if (!record) return undefined;
+  if (record.expiresAt.getTime() <= Date.now()) {
+    await tx
+      .delete(schema.idempotencyKeys)
+      .where(eq(schema.idempotencyKeys.id, record.id));
+    return undefined;
+  }
   if (record.endpoint !== context.endpoint || record.requestHash !== context.requestHash) {
     throw new IdempotencyError(409, 'IDEMPOTENCY_KEY_REUSED', 'Idempotency-Key has already been used for another request');
   }
@@ -77,6 +85,30 @@ export async function getIdempotencyReplay<T>(
     throw new IdempotencyError(500, 'INVALID_IDEMPOTENCY_RESPONSE', 'Stored idempotency response is invalid');
   }
   return value;
+}
+
+export async function pruneExpiredIdempotencyKeys(batchSize = 1000): Promise<number> {
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10_000) {
+    throw new RangeError('batchSize must be an integer between 1 and 10000');
+  }
+
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const expired = await tx
+      .select({ id: schema.idempotencyKeys.id })
+      .from(schema.idempotencyKeys)
+      .where(sql`${schema.idempotencyKeys.expiresAt} <= now()`)
+      .orderBy(asc(schema.idempotencyKeys.expiresAt))
+      .limit(batchSize)
+      .for('update', { skipLocked: true });
+    if (expired.length === 0) return 0;
+
+    const deleted = await tx
+      .delete(schema.idempotencyKeys)
+      .where(inArray(schema.idempotencyKeys.id, expired.map((record) => record.id)))
+      .returning({ id: schema.idempotencyKeys.id });
+    return deleted.length;
+  });
 }
 
 export async function saveIdempotencyResponse<T>(
@@ -120,9 +152,10 @@ export async function resolveIdempotencyRace<T>(
 export function parseCachedRow<T extends { id: string; organizationId: string; status: string }>(
   body: string,
   organizationId: string,
+  dateFields: readonly string[] = [],
 ): T | null {
   try {
-    const value: unknown = reviveDateFields(JSON.parse(body));
+    const value: unknown = reviveDateFields(JSON.parse(body), new Set(dateFields));
     if (
       typeof value !== 'object'
       || value === null
@@ -145,9 +178,10 @@ export function parseCachedRow<T extends { id: string; organizationId: string; s
 export function parseCachedObject<T>(
   body: string,
   isExpected: (value: unknown) => value is T,
+  dateFields: readonly string[] = [],
 ): T | null {
   try {
-    const value: unknown = reviveDateFields(JSON.parse(body));
+    const value: unknown = reviveDateFields(JSON.parse(body), new Set(dateFields));
     return isExpected(value) ? value : null;
   } catch {
     return null;
@@ -165,13 +199,21 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
-function reviveDateFields(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(reviveDateFields);
+function reviveDateFields(value: unknown, dateFields: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) return value.map((item) => reviveDateFields(item, dateFields));
   if (typeof value !== 'object' || value === null) return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
       key,
-      key.endsWith('At') && typeof item === 'string' ? new Date(item) : reviveDateFields(item),
+      dateFields.has(key) && typeof item === 'string'
+        ? parseCachedDate(item)
+        : reviveDateFields(item, dateFields),
     ]),
   );
+}
+
+function parseCachedDate(value: string): Date {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new Error('Cached date field is invalid');
+  return date;
 }
