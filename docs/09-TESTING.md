@@ -208,7 +208,7 @@ Critical user journeys (headless against docker-compose stack):
 | Typecheck           | `bunx tsc -b --noEmit` (or `tsc -b`)     |
 | Lint                | `bun run lint`                           |
 | Unit tests          | `bun run test:unit`                      |
-| Integration tests   | `bun run test:integration` (needs PG service) |
+| Integration tests   | `bun run test:integration` (CI runs it in the isolated PostgreSQL 17 Compose runner) |
 | Build               | `bun run build`                          |
 | Migration check     | apply all migrations to clean DB → pass  |
 | Reconciliation check| reconciliation SQL returns 0 rows after suite |
