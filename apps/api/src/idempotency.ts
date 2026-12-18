@@ -8,6 +8,7 @@ export interface IdempotencyContext {
   key: string;
   endpoint: string;
   requestHash: string;
+  actorId?: string;
 }
 
 export class IdempotencyError extends Error {
@@ -33,22 +34,24 @@ export function createIdempotencyContext(
   key: string | undefined,
   endpoint: string,
   payload: unknown = null,
+  actorId?: string,
 ): IdempotencyContext | undefined {
   if (!key) return undefined;
   const requestHash = createHash('sha256')
     .update(stableJson({ endpoint, payload }))
     .digest('hex');
-  return { key, endpoint, requestHash };
+  return actorId ? { key, endpoint, requestHash, actorId } : { key, endpoint, requestHash };
 }
 
 export function idempotencyContextFromRequest(
   request: Request,
   payload: unknown = null,
+  actorId?: string,
 ): { context?: IdempotencyContext } | { error: true } {
   const parsed = readIdempotencyKey(request);
   if ('error' in parsed) return { error: true };
   const endpoint = `${request.method.toUpperCase()} ${new URL(request.url).pathname}`;
-  return { context: createIdempotencyContext(parsed.key, endpoint, payload) };
+  return { context: createIdempotencyContext(parsed.key, endpoint, payload, actorId) };
 }
 
 export async function getIdempotencyReplay<T>(
@@ -74,7 +77,11 @@ export async function getIdempotencyReplay<T>(
       .where(eq(schema.idempotencyKeys.id, record.id));
     return undefined;
   }
-  if (record.endpoint !== context.endpoint || record.requestHash !== context.requestHash) {
+  if (
+    record.endpoint !== context.endpoint ||
+    record.requestHash !== context.requestHash ||
+    (record.actorId !== null && context.actorId !== undefined && record.actorId !== context.actorId)
+  ) {
     throw new IdempotencyError(409, 'IDEMPOTENCY_KEY_REUSED', 'Idempotency-Key has already been used for another request');
   }
   if (record.responseCode !== 200 || !record.responseBody) {
@@ -122,6 +129,7 @@ export async function saveIdempotencyResponse<T>(
     .insert(schema.idempotencyKeys)
     .values({
       organizationId,
+      actorId: context.actorId ?? null,
       requestKey: context.key,
       endpoint: context.endpoint,
       requestHash: context.requestHash,

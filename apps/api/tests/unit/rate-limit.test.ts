@@ -42,4 +42,20 @@ describe('rate limiter (SEC-16 support)', () => {
     now = 1000;
     expect(limiter.hit('c')).toBe(true);
   });
+
+  it('resetPrefix clears all matching account-IP lockout entries without affecting other accounts (SF-02)', () => {
+    const limiter = createRateLimiter(1, 60_000);
+    expect(limiter.hit('alice@example.com:10.0.0.1')).toBe(true);
+    expect(limiter.hit('alice@example.com:10.0.0.1')).toBe(false);
+    expect(limiter.hit('alice@example.com:10.0.0.2')).toBe(true);
+    expect(limiter.hit('alice@example.com:10.0.0.2')).toBe(false);
+    expect(limiter.hit('bob@example.com:10.0.0.1')).toBe(true);
+    expect(limiter.hit('bob@example.com:10.0.0.1')).toBe(false);
+
+    limiter.resetPrefix('alice@example.com:');
+
+    expect(limiter.hit('alice@example.com:10.0.0.1')).toBe(true);
+    expect(limiter.hit('alice@example.com:10.0.0.2')).toBe(true);
+    expect(limiter.hit('bob@example.com:10.0.0.1')).toBe(false);
+  });
 });

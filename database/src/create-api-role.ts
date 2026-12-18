@@ -50,7 +50,7 @@ async function main() {
 
     const crudTables = [
       'organizations', 'users', 'branches', 'memberships', 'sessions', 'roles', 'permissions',
-      'role_permissions', 'membership_roles', 'user_branch_access', 'product_categories',
+      'role_permissions', 'membership_roles', 'user_branch_access', 'auth_login_attempts', 'product_categories',
       'product_units', 'products', 'suppliers', 'warehouses', 'warehouse_locations',
       'stock_balances', 'inventory_adjustments', 'inventory_adjustment_items', 'stock_counts',
       'stock_count_items', 'purchase_orders', 'purchase_order_items', 'goods_receipts',

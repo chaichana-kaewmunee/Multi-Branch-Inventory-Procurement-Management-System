@@ -255,8 +255,14 @@ export async function getStockMovementsReport(
       createdAt: schema.stockMovements.createdAt,
     })
     .from(schema.stockMovements)
-    .innerJoin(schema.warehouses, eq(schema.stockMovements.warehouseId, schema.warehouses.id))
-    .innerJoin(schema.products, eq(schema.stockMovements.productId, schema.products.id))
+    .innerJoin(
+      schema.warehouses,
+      and(eq(schema.stockMovements.warehouseId, schema.warehouses.id), eq(schema.warehouses.organizationId, orgId)),
+    )
+    .innerJoin(
+      schema.products,
+      and(eq(schema.stockMovements.productId, schema.products.id), eq(schema.products.organizationId, orgId)),
+    )
     .where(and(...where))
     .orderBy(desc(schema.stockMovements.createdAt))
     .limit(limit)

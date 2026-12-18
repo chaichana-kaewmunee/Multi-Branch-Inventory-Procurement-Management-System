@@ -26,6 +26,26 @@ if [ ! -s "$OUT_FILE" ]; then
   exit 1
 fi
 
+if ! gzip -t "$OUT_FILE"; then
+  echo "[backup] ERROR: gzip integrity check failed" >&2
+  rm -f "$OUT_FILE"
+  exit 1
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum "$OUT_FILE" > "${OUT_FILE}.sha256"
+fi
+
+# Optional at-rest encryption before off-site transfer (set BACKUP_AGE_RECIPIENT to enable):
+if [ -n "${BACKUP_AGE_RECIPIENT:-}" ] && command -v age >/dev/null 2>&1; then
+  age -r "$BACKUP_AGE_RECIPIENT" -o "${OUT_FILE}.age" "$OUT_FILE"
+  rm -f "$OUT_FILE" "${OUT_FILE}.sha256"
+  OUT_FILE="${OUT_FILE}.age"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$OUT_FILE" > "${OUT_FILE}.sha256"
+  fi
+fi
+
 echo "[backup] completed ($(du -h "$OUT_FILE" | cut -f1))"
-find "$BACKUP_DIR" -name 'stockflow_*.sql.gz' -type f -mtime +"$RETENTION_DAYS" -delete
+find "$BACKUP_DIR" \( -name 'stockflow_*.sql.gz' -o -name 'stockflow_*.sql.gz.age' -o -name 'stockflow_*.sha256' \) -type f -mtime +"$RETENTION_DAYS" -delete
 echo "[backup] pruned backups older than ${RETENTION_DAYS} days"

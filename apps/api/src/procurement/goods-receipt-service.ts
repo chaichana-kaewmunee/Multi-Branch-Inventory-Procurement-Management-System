@@ -84,6 +84,11 @@ export async function createGoodsReceipt(
   userId: string,
   input: CreateGoodsReceiptInput,
 ): Promise<Result<{ grn: GoodsReceiptRow; items: GoodsReceiptItemRow[] }>> {
+  const receivedAt = new Date(input.receivedDate);
+  if (Number.isNaN(receivedAt.getTime())) {
+    return fail(400, 'VALIDATION_ERROR', 'Invalid receivedDate');
+  }
+
   const db = getDb();
   return db.transaction(async (tx) => {
     const po = await tx.query.purchaseOrders.findFirst({
@@ -192,7 +197,7 @@ export async function postGoodsReceipt(
   const db = getDb();
   const endpoint = `POST /api/v1/goods-receipts/${grnId}/post`;
   const idempotency = typeof idempotencyKey === 'string'
-    ? createIdempotencyContext(idempotencyKey, endpoint)
+    ? createIdempotencyContext(idempotencyKey, endpoint, null, userId)
     : idempotencyKey;
 
   try {

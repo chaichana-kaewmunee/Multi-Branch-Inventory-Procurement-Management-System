@@ -119,9 +119,9 @@ async function main() {
   }
 
   const sampleProducts = [
-    { sku: 'DEMO-001', name: 'Wireless Barcode Scanner', qty: '25.000' },
-    { sku: 'DEMO-002', name: 'Thermal Label Printer', qty: '4.000' },
-    { sku: 'DEMO-003', name: 'Shipping Box (Medium)', qty: '120.000' },
+    { sku: 'DEMO-001', name: 'Wireless Barcode Scanner', qty: '25.000', cost: '1250.000' },
+    { sku: 'DEMO-002', name: 'Thermal Label Printer', qty: '4.000', cost: '4800.000' },
+    { sku: 'DEMO-003', name: 'Shipping Box (Medium)', qty: '120.000', cost: '18.500' },
   ];
 
   for (const p of sampleProducts) {
@@ -133,7 +133,7 @@ async function main() {
     if (!prod) {
       [prod] = await db
         .insert(schema.products)
-        .values({ organizationId: orgId, sku: p.sku, name: p.name, unitId: unit!.id })
+        .values({ organizationId: orgId, sku: p.sku, name: p.name, unitId: unit!.id, unitCost: p.cost })
         .returning();
 
       await db.insert(schema.stockBalances).values({
@@ -141,6 +141,7 @@ async function main() {
         warehouseId: wh!.id,
         productId: prod!.id,
         quantity: p.qty,
+        unitCost: p.cost,
       });
 
       await db.insert(schema.stockMovements).values({
@@ -149,6 +150,7 @@ async function main() {
         productId: prod!.id,
         movementType: 'receive',
         quantity: p.qty,
+        unitCost: p.cost,
         referenceType: 'demo_seed',
         referenceId: crypto.randomUUID(),
         createdBy: ownerUserId,

@@ -38,17 +38,21 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
     const auth = await requireSession(request, request.method);
     if ('status' in auth) {
       set.status = auth.status;
-      return { session: null };
+      return { session: null, authError: { status: auth.status, code: auth.code, message: auth.message } };
     }
-    return { 
-      session: { 
-        ...auth.ctx, 
-        activeOrganizationId: request.headers.get('x-active-organization') ?? auth.ctx.activeOrganizationId 
-      } 
+    return {
+      session: {
+        ...auth.ctx,
+        activeOrganizationId: request.headers.get('x-active-organization') ?? auth.ctx.activeOrganizationId,
+      },
+      authError: null,
     };
   })
-  .post('/', async ({ session, body, set }) => {
-    if (!session) return;
+  .post('/', async ({ session, authError, body, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
     const branchId = session.activeOrganizationId
       ? await resolveWarehouseBranch(session.activeOrganizationId, body.sourceWarehouseId)
       : undefined;
@@ -91,8 +95,11 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       ),
     }),
   })
-  .post('/:id/dispatch', async ({ params, request, session, set }) => {
-    if (!session) return;
+  .post('/:id/dispatch', async ({ params, request, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
     const branchId = session.activeOrganizationId
       ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
       : undefined;
@@ -106,7 +113,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       set.status = 403;
       return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
     }
-    const idempotency = idempotencyContextFromRequest(request);
+    const idempotency = idempotencyContextFromRequest(request, null, session.userId);
     if ('error' in idempotency) {
       set.status = 422;
       return { success: false, error: { code: 'VALIDATION_ERROR', message: 'Idempotency-Key must be at most 200 characters' } };
@@ -131,8 +138,11 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       throw e;
     }
   })
-  .post('/:id/receive', async ({ params, request, session, set }) => {
-    if (!session) return;
+  .post('/:id/receive', async ({ params, request, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
     let branchId: string | undefined;
     if (session.activeOrganizationId) {
       const { getDb, schema } = await import('@stockflow/database');
@@ -154,7 +164,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       set.status = 403;
       return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
     }
-    const idempotency = idempotencyContextFromRequest(request);
+    const idempotency = idempotencyContextFromRequest(request, null, session.userId);
     if ('error' in idempotency) {
       set.status = 422;
       return { success: false, error: { code: 'VALIDATION_ERROR', message: 'Idempotency-Key must be at most 200 characters' } };
@@ -179,8 +189,11 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       throw e;
     }
   })
-  .post('/:id/cancel', async ({ params, request, session, set }) => {
-    if (!session) return;
+  .post('/:id/cancel', async ({ params, request, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
     const branchId = session.activeOrganizationId
       ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
       : undefined;
@@ -194,7 +207,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       set.status = 403;
       return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
     }
-    const idempotency = idempotencyContextFromRequest(request);
+    const idempotency = idempotencyContextFromRequest(request, null, session.userId);
     if ('error' in idempotency) {
       set.status = 422;
       return { success: false, error: { code: 'VALIDATION_ERROR', message: 'Idempotency-Key must be at most 200 characters' } };
@@ -219,8 +232,11 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       throw e;
     }
   })
-  .get('/', async ({ session, set }) => {
-    if (!session) return;
+  .get('/', async ({ session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
     const authResult = await authorize({
       userId: session.userId,
       organizationHeader: session.activeOrganizationId,
@@ -270,8 +286,11 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
       .limit(50);
     return { success: true, data: { items } };
   })
-  .get('/:id', async ({ params, session, set }) => {
-    if (!session) return;
+  .get('/:id', async ({ params, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
     const branchId = session.activeOrganizationId
       ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
       : undefined;

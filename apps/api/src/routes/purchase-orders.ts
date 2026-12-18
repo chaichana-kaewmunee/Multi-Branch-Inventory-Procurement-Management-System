@@ -59,12 +59,9 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveWarehouseBranch(g.orgId, body.warehouseId);
-      if (branchId) {
-        const bg = await gate(request, 'purchase.create', branchId);
-        if (!bg.ok) {
-          set.status = bg.status;
-          return bg.body;
-        }
+      if (branchId && !g.branchIds.has(branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
       }
       const r = await createPurchaseOrder(g.orgId, g.userId, body);
       if (!r.ok) {
@@ -129,12 +126,9 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
-      if (branchId) {
-        const bg = await gate(request, 'purchase.read', branchId);
-        if (!bg.ok) {
-          set.status = bg.status;
-          return bg.body;
-        }
+      if (branchId && !g.branchIds.has(branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
       }
       const r = await getPurchaseOrder(g.orgId, params.id);
       if (!r.ok) {
@@ -154,14 +148,11 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
-      if (branchId) {
-        const bg = await gate(request, 'purchase.create', branchId);
-        if (!bg.ok) {
-          set.status = bg.status;
-          return bg.body;
-        }
+      if (branchId && !g.branchIds.has(branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
       }
-      const idempotency = idempotencyContextFromRequest(request);
+      const idempotency = idempotencyContextFromRequest(request, null, g.userId);
       if ('error' in idempotency) {
         set.status = 422;
         return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
@@ -184,14 +175,11 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
-      if (branchId) {
-        const bg = await gate(request, 'purchase.approve', branchId);
-        if (!bg.ok) {
-          set.status = bg.status;
-          return bg.body;
-        }
+      if (branchId && !g.branchIds.has(branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
       }
-      const idempotency = idempotencyContextFromRequest(request);
+      const idempotency = idempotencyContextFromRequest(request, null, g.userId);
       if ('error' in idempotency) {
         set.status = 422;
         return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
@@ -214,14 +202,11 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
-      if (branchId) {
-        const bg = await gate(request, 'purchase.approve', branchId);
-        if (!bg.ok) {
-          set.status = bg.status;
-          return bg.body;
-        }
+      if (branchId && !g.branchIds.has(branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
       }
-      const idempotency = idempotencyContextFromRequest(request, { reason: body.reason });
+      const idempotency = idempotencyContextFromRequest(request, { reason: body.reason }, g.userId);
       if ('error' in idempotency) {
         set.status = 422;
         return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
@@ -247,14 +232,11 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
-      if (branchId) {
-        const bg = await gate(request, 'purchase.update', branchId);
-        if (!bg.ok) {
-          set.status = bg.status;
-          return bg.body;
-        }
+      if (branchId && !g.branchIds.has(branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
       }
-      const idempotency = idempotencyContextFromRequest(request);
+      const idempotency = idempotencyContextFromRequest(request, null, g.userId);
       if ('error' in idempotency) {
         set.status = 422;
         return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');

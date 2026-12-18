@@ -39,6 +39,8 @@ async function gate(request: Request, permission: string, branchId?: string) {
   };
 }
 
+const uuid = t.String({ format: 'uuid' });
+
 export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
   .get(
     '/',
@@ -64,10 +66,10 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
     },
     {
       query: t.Object({
-        warehouseId: t.Optional(t.String()),
-        status: t.Optional(t.String()),
-        page: t.Optional(t.Numeric()),
-        limit: t.Optional(t.Numeric()),
+        warehouseId: t.Optional(uuid),
+        status: t.Optional(t.String({ maxLength: 32 })),
+        page: t.Optional(t.Numeric({ minimum: 1 })),
+        limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100 })),
       }),
     },
   )
@@ -78,12 +80,9 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return g.body;
     }
     const branchId = await resolveEntityBranch('stock_count', g.orgId, params.id);
-    if (branchId) {
-      const bg = await gate(request, 'count.read', branchId);
-      if (!bg.ok) {
-        set.status = bg.status;
-        return bg.body;
-      }
+    if (branchId && !g.branchIds.has(branchId)) {
+      set.status = 403;
+      return errorBody('FORBIDDEN', 'Branch out of scope');
     }
     const r = await getStockCount(g.orgId, params.id);
     if (!r.ok) {
@@ -101,12 +100,9 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
         return g.body;
       }
       const branchId = await resolveWarehouseBranch(g.orgId, body.warehouseId);
-      if (branchId) {
-        const bg = await gate(request, 'count.create', branchId);
-        if (!bg.ok) {
-          set.status = bg.status;
-          return bg.body;
-        }
+      if (branchId && !g.branchIds.has(branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
       }
       const r = await createStockCount(g.orgId, g.userId, body);
       if (!r.ok) {
@@ -117,9 +113,9 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
     },
     {
       body: t.Object({
-        warehouseId: t.String(),
-        referencePeriod: t.String(),
-        productIds: t.Optional(t.Array(t.String())),
+        warehouseId: uuid,
+        referencePeriod: t.String({ minLength: 1, maxLength: 100 }),
+        productIds: t.Optional(t.Array(uuid, { maxItems: 500 })),
       }),
     },
   )
@@ -132,12 +128,9 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('stock_count', g.orgId, params.id);
-      if (branchId) {
-        const bg = await gate(request, 'count.update', branchId);
-        if (!bg.ok) {
-          set.status = bg.status;
-          return bg.body;
-        }
+      if (branchId && !g.branchIds.has(branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
       }
       const r = await recordStockCountItems(g.orgId, g.userId, params.id, body.items);
       if (!r.ok) {
@@ -150,9 +143,10 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       body: t.Object({
         items: t.Array(
           t.Object({
-            productId: t.String(),
-            countedQuantity: t.String(),
+            productId: uuid,
+            countedQuantity: t.String({ maxLength: 32 }),
           }),
+          { minItems: 1, maxItems: 500 },
         ),
       }),
     },
@@ -164,14 +158,11 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return g.body;
     }
     const branchId = await resolveEntityBranch('stock_count', g.orgId, params.id);
-    if (branchId) {
-      const bg = await gate(request, 'count.create', branchId);
-      if (!bg.ok) {
-        set.status = bg.status;
-        return bg.body;
-      }
+    if (branchId && !g.branchIds.has(branchId)) {
+      set.status = 403;
+      return errorBody('FORBIDDEN', 'Branch out of scope');
     }
-    const idempotency = idempotencyContextFromRequest(request);
+    const idempotency = idempotencyContextFromRequest(request, null, g.userId);
     if ('error' in idempotency) {
       set.status = 422;
       return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
@@ -197,14 +188,11 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return g.body;
     }
     const branchId = await resolveEntityBranch('stock_count', g.orgId, params.id);
-    if (branchId) {
-      const bg = await gate(request, 'count.reconcile', branchId);
-      if (!bg.ok) {
-        set.status = bg.status;
-        return bg.body;
-      }
+    if (branchId && !g.branchIds.has(branchId)) {
+      set.status = 403;
+      return errorBody('FORBIDDEN', 'Branch out of scope');
     }
-    const idempotency = idempotencyContextFromRequest(request);
+    const idempotency = idempotencyContextFromRequest(request, null, g.userId);
     if ('error' in idempotency) {
       set.status = 422;
       return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');
@@ -230,14 +218,11 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return g.body;
     }
     const branchId = await resolveEntityBranch('stock_count', g.orgId, params.id);
-    if (branchId) {
-      const bg = await gate(request, 'count.create', branchId);
-      if (!bg.ok) {
-        set.status = bg.status;
-        return bg.body;
-      }
+    if (branchId && !g.branchIds.has(branchId)) {
+      set.status = 403;
+      return errorBody('FORBIDDEN', 'Branch out of scope');
     }
-    const idempotency = idempotencyContextFromRequest(request);
+    const idempotency = idempotencyContextFromRequest(request, null, g.userId);
     if ('error' in idempotency) {
       set.status = 422;
       return errorBody('VALIDATION_ERROR', 'Idempotency-Key must be at most 200 characters');

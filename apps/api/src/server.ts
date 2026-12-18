@@ -58,6 +58,7 @@ function securityHeaders(isProd: boolean) {
     set.headers['X-Frame-Options'] = 'DENY';
     set.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin';
     set.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()';
+    set.headers['Content-Security-Policy'] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
     if (isProd) {
       set.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains; preload';
     }

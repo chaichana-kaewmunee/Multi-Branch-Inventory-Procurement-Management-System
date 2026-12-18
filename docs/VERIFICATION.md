@@ -18,7 +18,21 @@ This document is the source of truth for current test counts and verification pr
 
 ## Current Verification
 
-These results cover commit `8ca64cf4e0e9298e44932493a74bc38e82aa97fe`.
+Local verification executed on **2026-12-19** across the working tree (migrations `0000`–`0019`, security discovery audit remediations `SF-01`–`SF-11`, and production Docker Compose stack).
+
+| Evidence | Result | Scope |
+|---|---|---|
+| Unit tests | 65/65 passed | 10 API Vitest files (`bun run test:unit`) |
+| Integration tests | 151/151 passed | 27 API Vitest files on an isolated disposable PostgreSQL 17 database (`scripts/test-database-compose.ps1`, removed after verification) |
+| Playwright E2E | 6/6 passed | 5 spec files (`bunx playwright test --workers=1`) against live Docker Compose stack (`db` PostgreSQL 17, `api` running as restricted `api_user`, `web` Nginx with `Content-Security-Policy`) |
+| Typecheck | Passed | `bun run typecheck` (API, Web, Database, Packages) |
+| Lint | Passed | `bun run lint` (`apps/api` + `apps/web`) |
+| Production build | Passed | `bun run build` (`apps/web` + `apps/api`) and `docker compose up -d --build db api web` |
+| Clean migration | 19/19 applied | Clean PostgreSQL 17 database (`0000`–`0019`), `api_user` provisioned, `stock_movements_unit_cost_required_ck` validated (`convalidated = true`, `null_unit_cost_rows = 0`) |
+| Dependency audit | Passed | `bun audit --audit-level=high`; 335 packages checked; 0 vulnerabilities found |
+| Disposable test databases | Removed | `stockflow-test-secverify-20261219-01` container, volume, and network removed after run |
+
+## Prior CI Verification Snapshot (`8ca64cf4e0e9298e44932493a74bc38e82aa97fe`)
 
 | Evidence | Result | Scope |
 |---|---|---|

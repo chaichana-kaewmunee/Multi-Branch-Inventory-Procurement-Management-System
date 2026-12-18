@@ -50,12 +50,30 @@ export type IssuedSession = {
 
 const INVALID_CREDENTIALS = 'Invalid email or password';
 
-// Per-(email, trustedClientIp) lockout limiter so an attacker from one IP cannot
-// globally lock out a legitimate user logging in from another IP (F6).
+// Persistent PostgreSQL-backed per-(email, trustedClientIp) lockout (auth_login_attempts, 0019)
+// supplemented by an in-memory reset watermark for synchronous test reset callers.
 const accountIpLockout = createRateLimiter(LOCKOUT_THRESHOLD, LOCKOUT_MS);
+const ipLockoutClearedAt = new Map<string, number>();
 
 export function resetAccountIpLockout(email: string, clientIp: string): void {
-  accountIpLockout.reset(`${email.trim().toLowerCase()}:${clientIp}`);
+  const normalizedEmail = email.trim().toLowerCase();
+  const key = `${normalizedEmail}:${clientIp}`;
+  accountIpLockout.reset(key);
+  ipLockoutClearedAt.set(key, Date.now());
+  try {
+    const db = getDb();
+    void db
+      .delete(schema.authLoginAttempts)
+      .where(
+        and(
+          eq(schema.authLoginAttempts.email, normalizedEmail),
+          eq(schema.authLoginAttempts.clientIp, clientIp),
+        ),
+      )
+      .catch(() => {});
+  } catch {
+    // Ignore when called before DATABASE_URL / DB bootstrap in unit-only contexts.
+  }
 }
 
 export async function registerUser(input: {
@@ -112,18 +130,33 @@ export async function registerUser(input: {
     return { userId: null };
   }
 
-  const [user] = await db
-    .insert(schema.users)
-    .values({
-      email,
-      passwordHash,
-      displayName: input.displayName.trim(),
-      status: 'pending',
-      pendingOrganizationId: targetOrg.id,
-    })
-    .returning({ id: schema.users.id, status: schema.users.status });
-  if (!user) throw new Error('insert returned no user');
-  return { userId: user.id };
+  try {
+    const [user] = await db
+      .insert(schema.users)
+      .values({
+        email,
+        passwordHash,
+        displayName: input.displayName.trim(),
+        status: 'pending',
+        pendingOrganizationId: targetOrg.id,
+      })
+      .returning({ id: schema.users.id, status: schema.users.status });
+    if (!user) throw new Error('insert returned no user');
+    return { userId: user.id };
+  } catch (err) {
+    // Handle concurrent duplicate registration race uniformly without 500 or email enumeration (SF-03)
+    if (isUniqueViolation(err)) {
+      return { userId: null };
+    }
+    throw err;
+  }
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  for (let e: unknown = err; e; e = (e as { cause?: unknown }).cause) {
+    if ((e as { code?: unknown }).code === '23505') return true;
+  }
+  return false;
 }
 
 /** Verifies credentials, enforces the lockout window and creates a session. */
@@ -139,7 +172,29 @@ export async function login(input: {
   const now = new Date();
 
   const dbLocked = Boolean(user?.lockedUntil && user.lockedUntil > now);
-  if (dbLocked) {
+  let ipLocked = false;
+  if (input.clientIp && ipKey) {
+    const [attempt] = await db
+      .select({
+        lockedUntil: schema.authLoginAttempts.lockedUntil,
+        windowStartedAt: schema.authLoginAttempts.windowStartedAt,
+      })
+      .from(schema.authLoginAttempts)
+      .where(
+        and(
+          eq(schema.authLoginAttempts.email, email),
+          eq(schema.authLoginAttempts.clientIp, input.clientIp),
+        ),
+      )
+      .limit(1);
+    const clearedAt = ipLockoutClearedAt.get(ipKey) ?? 0;
+    ipLocked = Boolean(
+      attempt?.lockedUntil &&
+        attempt.lockedUntil > now &&
+        attempt.windowStartedAt.getTime() >= clearedAt,
+    );
+  }
+  if (dbLocked || ipLocked) {
     // Run dummy Argon2id verification and return generic 401 to prevent email enumeration (F19/F20)
     await verifyPassword(input.password, await getDummyHash()).catch(() => false);
     throw new AuthError(401, 'UNAUTHORIZED', INVALID_CREDENTIALS);
@@ -152,11 +207,49 @@ export async function login(input: {
 
   if (!user || !ok) {
     if (user) {
-      // Scope per-account lockout to (email, clientIp) when clientIp is known to prevent
-      // third-party indefinite global lockout DoS (F6); fall back to DB counter when no IP is supplied.
+      // Scope per-account lockout to (email, clientIp) in PostgreSQL auth_login_attempts when clientIp is known
+      // so lockouts survive restarts, share across replicas, and clear transactionally on unlock (SF-02/SF-09).
       let wasLocked = false;
-      if (ipKey) {
-        wasLocked = !accountIpLockout.hit(ipKey);
+      if (input.clientIp && ipKey) {
+        const clearedAt = ipLockoutClearedAt.get(ipKey) ?? 0;
+        const windowCutoff = new Date(Math.max(now.getTime() - LOCKOUT_MS, clearedAt));
+        const lockExpiry = new Date(now.getTime() + LOCKOUT_MS);
+        const [attempt] = await db
+          .insert(schema.authLoginAttempts)
+          .values({
+            email,
+            clientIp: input.clientIp,
+            failedCount: 1,
+            windowStartedAt: now,
+            lockedUntil: null,
+          })
+          .onConflictDoUpdate({
+            target: [schema.authLoginAttempts.email, schema.authLoginAttempts.clientIp],
+            set: {
+              failedCount: sql`CASE
+                WHEN ${schema.authLoginAttempts.windowStartedAt} < ${windowCutoff.toISOString()}::timestamptz
+                  AND (${schema.authLoginAttempts.lockedUntil} IS NULL OR ${schema.authLoginAttempts.lockedUntil} <= ${now.toISOString()}::timestamptz)
+                THEN 1
+                ELSE ${schema.authLoginAttempts.failedCount} + 1
+              END`,
+              windowStartedAt: sql`CASE
+                WHEN ${schema.authLoginAttempts.windowStartedAt} < ${windowCutoff.toISOString()}::timestamptz
+                  AND (${schema.authLoginAttempts.lockedUntil} IS NULL OR ${schema.authLoginAttempts.lockedUntil} <= ${now.toISOString()}::timestamptz)
+                THEN ${now.toISOString()}::timestamptz
+                ELSE ${schema.authLoginAttempts.windowStartedAt}
+              END`,
+              lockedUntil: sql`CASE
+                WHEN ${schema.authLoginAttempts.windowStartedAt} < ${windowCutoff.toISOString()}::timestamptz
+                  AND (${schema.authLoginAttempts.lockedUntil} IS NULL OR ${schema.authLoginAttempts.lockedUntil} <= ${now.toISOString()}::timestamptz)
+                THEN NULL
+                WHEN ${schema.authLoginAttempts.failedCount} + 1 >= ${LOCKOUT_THRESHOLD}
+                THEN ${lockExpiry.toISOString()}::timestamptz
+                ELSE ${schema.authLoginAttempts.lockedUntil}
+              END`,
+            },
+          })
+          .returning({ lockedUntil: schema.authLoginAttempts.lockedUntil });
+        wasLocked = Boolean(attempt?.lockedUntil && attempt.lockedUntil > now);
       } else {
         const [updated] = await db
           .update(schema.users)
@@ -180,14 +273,34 @@ export async function login(input: {
     throw new AuthError(401, 'UNAUTHORIZED', INVALID_CREDENTIALS);
   }
 
-  if (ipKey) {
-    // Reject if this (email, clientIp) pair is already locked out (F6/F19/F20)
-    // Check without consuming a failure token by testing reset only after passing.
-    // If a concurrent burst locked this IP pair, reject uniformly.
-    const allowed = accountIpLockout.hit(ipKey);
-    if (!allowed) {
+  if (input.clientIp && ipKey) {
+    // Reject if a concurrent burst locked this (email, clientIp) pair while Argon2id was running
+    const [concurrentLock] = await db
+      .select({
+        lockedUntil: schema.authLoginAttempts.lockedUntil,
+        windowStartedAt: schema.authLoginAttempts.windowStartedAt,
+      })
+      .from(schema.authLoginAttempts)
+      .where(
+        and(
+          eq(schema.authLoginAttempts.email, email),
+          eq(schema.authLoginAttempts.clientIp, input.clientIp),
+          gt(schema.authLoginAttempts.lockedUntil, now),
+        ),
+      )
+      .limit(1);
+    const clearedAt = ipLockoutClearedAt.get(ipKey) ?? 0;
+    if (concurrentLock && concurrentLock.windowStartedAt.getTime() >= clearedAt) {
       throw new AuthError(401, 'UNAUTHORIZED', INVALID_CREDENTIALS);
     }
+    await db
+      .delete(schema.authLoginAttempts)
+      .where(
+        and(
+          eq(schema.authLoginAttempts.email, email),
+          eq(schema.authLoginAttempts.clientIp, input.clientIp),
+        ),
+      );
     accountIpLockout.reset(ipKey);
   }
 
@@ -343,7 +456,11 @@ export async function listSessions(userId: string) {
     .orderBy(schema.sessions.createdAt);
 }
 
-export async function listUsers(organizationId: string, statusFilter?: 'pending' | 'active' | 'rejected') {
+export async function listUsers(
+  organizationId: string,
+  statusFilter?: 'pending' | 'active' | 'rejected',
+  scope?: { isOrgWide: boolean; branchIds: ReadonlySet<string> },
+) {
   const db = getDb();
   const baseSelect = {
     id: schema.users.id,
@@ -354,6 +471,10 @@ export async function listUsers(organizationId: string, statusFilter?: 'pending'
     approvedAt: schema.users.approvedAt,
     createdAt: schema.users.createdAt,
   };
+
+  if (scope && !scope.isOrgWide && scope.branchIds.size === 0) {
+    return [];
+  }
 
   if (statusFilter === 'pending') {
     return db
@@ -368,11 +489,26 @@ export async function listUsers(organizationId: string, statusFilter?: 'pending'
       .orderBy(desc(schema.users.createdAt));
   }
 
-  // Scope non-pending users strictly to the caller's organization (prevents cross-tenant enumeration)
-  const orgMembers = await db
-    .select({ userId: schema.memberships.userId })
-    .from(schema.memberships)
-    .where(eq(schema.memberships.organizationId, organizationId));
+  // Scope non-pending users strictly to the caller's organization and (when non-org-wide) branch scope (SF-01)
+  const orgMembers =
+    scope && !scope.isOrgWide
+      ? await db
+          .selectDistinct({ userId: schema.memberships.userId })
+          .from(schema.memberships)
+          .innerJoin(
+            schema.userBranchAccess,
+            eq(schema.userBranchAccess.membershipId, schema.memberships.id),
+          )
+          .where(
+            and(
+              eq(schema.memberships.organizationId, organizationId),
+              inArray(schema.userBranchAccess.branchId, Array.from(scope.branchIds)),
+            ),
+          )
+      : await db
+          .select({ userId: schema.memberships.userId })
+          .from(schema.memberships)
+          .where(eq(schema.memberships.organizationId, organizationId));
   const orgUserIds = orgMembers.map((m) => m.userId);
 
   if (statusFilter) {
@@ -490,9 +626,21 @@ export async function approveUser(input: {
       }
     }
 
-    // Assign explicit branch scope on approval (F5)
+    // Assign explicit branch scope on approval (F5) with internal tenant ownership check (SF-06)
     if (membershipId && input.branchIds && input.branchIds.length > 0) {
       const uniqueBranches = [...new Set(input.branchIds)];
+      const validBranches = await tx
+        .select({ id: schema.branches.id })
+        .from(schema.branches)
+        .where(
+          and(
+            eq(schema.branches.organizationId, input.organizationId),
+            inArray(schema.branches.id, uniqueBranches),
+          ),
+        );
+      if (validBranches.length !== uniqueBranches.length) {
+        throw new AuthError(400, 'VALIDATION_ERROR', 'One or more branch IDs do not belong to this organization');
+      }
       await tx
         .insert(schema.userBranchAccess)
         .values(uniqueBranches.map((branchId) => ({ membershipId, branchId })))
@@ -625,6 +773,11 @@ export async function unlockUser(input: {
       throw new AuthError(404, 'NOT_FOUND', 'User not found');
     }
 
+    const normalizedEmail = updated.email.trim().toLowerCase();
+    await tx
+      .delete(schema.authLoginAttempts)
+      .where(eq(schema.authLoginAttempts.email, normalizedEmail));
+
     await new AuditService().log(
       {
         organizationId: input.organizationId,
@@ -636,6 +789,9 @@ export async function unlockUser(input: {
       },
       tx,
     );
+    return updated;
+  }).then((updated) => {
+    accountIpLockout.resetPrefix(`${updated.email.trim().toLowerCase()}:`);
     return updated;
   });
 }

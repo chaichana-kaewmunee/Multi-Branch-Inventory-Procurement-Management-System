@@ -259,18 +259,24 @@ export async function submitStockCount(
       return fail(400, 'VALIDATION_ERROR', 'Cannot submit a stock count with no items');
     }
 
-    for (const item of items) {
-      const [bal] = await tx
-        .select({ quantity: schema.stockBalances.quantity })
-        .from(schema.stockBalances)
-        .where(and(
-          eq(schema.stockBalances.organizationId, orgId),
-          eq(schema.stockBalances.warehouseId, sc.warehouseId),
-          eq(schema.stockBalances.productId, item.productId),
-        ))
-        .limit(1);
+    // Read all item balances in a single SQL query so every item variance is
+    // computed against one atomic MVCC snapshot under READ COMMITTED.
+    const itemProductIds = [...new Set(items.map((item) => item.productId))];
+    const balances = await tx
+      .select({
+        productId: schema.stockBalances.productId,
+        quantity: schema.stockBalances.quantity,
+      })
+      .from(schema.stockBalances)
+      .where(and(
+        eq(schema.stockBalances.organizationId, orgId),
+        eq(schema.stockBalances.warehouseId, sc.warehouseId),
+        inArray(schema.stockBalances.productId, itemProductIds),
+      ));
+    const balanceByProduct = new Map(balances.map((b) => [b.productId, b.quantity]));
 
-      const expected = parseMilliUnits(bal?.quantity ?? '0');
+    for (const item of items) {
+      const expected = parseMilliUnits(balanceByProduct.get(item.productId) ?? '0');
       const counted = parseMilliUnits(item.countedQuantity);
       const variance = milliUnitsToDecimal(counted - expected);
 

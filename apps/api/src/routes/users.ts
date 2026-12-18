@@ -43,9 +43,12 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
       }
       if (!g.isOrgWide && g.branchIds.size === 0) {
         set.status = 403;
-        return errorBody('FORBIDDEN', 'No branch scope assigned to reject users');
+        return errorBody('FORBIDDEN', 'No branch scope assigned to list users');
       }
-      const items = await listUsers(g.orgId, query.status);
+      const items = await listUsers(g.orgId, query.status, {
+        isOrgWide: g.isOrgWide,
+        branchIds: g.branchIds,
+      });
       return { success: true, data: { items } };
     },
     {
@@ -64,7 +67,7 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
       }
       if (!g.isOrgWide && g.branchIds.size === 0) {
         set.status = 403;
-        return errorBody('FORBIDDEN', 'No branch scope assigned to reject users');
+        return errorBody('FORBIDDEN', 'No branch scope assigned to approve users');
       }
 
       let assignedBranchIds: string[] | undefined = body?.branchIds
@@ -131,10 +134,6 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
       if (!g.ok) {
         set.status = g.status;
         return g.body;
-      }
-      if (!g.isOrgWide && g.branchIds.size === 0) {
-        set.status = 403;
-        return errorBody('FORBIDDEN', 'No branch scope assigned to reject users');
       }
       if (!g.isOrgWide) {
         set.status = 403;

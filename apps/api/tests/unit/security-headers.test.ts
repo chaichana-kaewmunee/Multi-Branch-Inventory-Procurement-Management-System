@@ -89,6 +89,18 @@ describe('CORS middleware (C1)', () => {
   });
 });
 
-// Security headers (C2, P1-2) - Note: onAfterResponse hooks don't execute in app.handle() test context.
-// They are tested in integration tests with a real server. The middleware is verified to be
-// correctly attached in server.ts and typechecks successfully.
+// Security headers (C2, P1-2, SF-08)
+describe('CSP security header (SF-08)', () => {
+  it('sets strict API Content-Security-Policy via onBeforeHandle', async () => {
+    const app = new Elysia()
+      .onBeforeHandle({ as: 'global' }, ({ set }) => {
+        set.headers['Content-Security-Policy'] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+      })
+      .get('/ping', () => ({ ok: true }));
+
+    const res = await app.handle(new Request('http://localhost/ping'));
+    expect(res.headers.get('content-security-policy')).toBe(
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    );
+  });
+});

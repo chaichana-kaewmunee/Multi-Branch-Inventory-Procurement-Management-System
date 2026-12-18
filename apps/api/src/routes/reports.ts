@@ -49,6 +49,9 @@ function csvResponse(filename: string, csv: string) {
   });
 }
 
+const uuid = t.String({ format: 'uuid' });
+const dateStr = t.String({ maxLength: 64 });
+
 export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
   .get(
     '/dashboard',
@@ -95,11 +98,11 @@ export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
     },
     {
       query: t.Object({
-        warehouseId: t.Optional(t.String()),
-        branchId: t.Optional(t.String()),
-        page: t.Optional(t.Numeric()),
-        limit: t.Optional(t.Numeric()),
-        format: t.Optional(t.String()),
+        warehouseId: t.Optional(uuid),
+        branchId: t.Optional(uuid),
+        page: t.Optional(t.Numeric({ minimum: 1 })),
+        limit: t.Optional(t.Numeric({ minimum: 1, maximum: 200 })),
+        format: t.Optional(t.String({ maxLength: 16 })),
       }),
     },
   )
@@ -130,13 +133,13 @@ export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
     },
     {
       query: t.Object({
-        warehouseId: t.Optional(t.String()),
-        productId: t.Optional(t.String()),
-        from: t.Optional(t.String()),
-        to: t.Optional(t.String()),
-        page: t.Optional(t.Numeric()),
-        limit: t.Optional(t.Numeric()),
-        format: t.Optional(t.String()),
+        warehouseId: t.Optional(uuid),
+        productId: t.Optional(uuid),
+        from: t.Optional(dateStr),
+        to: t.Optional(dateStr),
+        page: t.Optional(t.Numeric({ minimum: 1 })),
+        limit: t.Optional(t.Numeric({ minimum: 1, maximum: 200 })),
+        format: t.Optional(t.String({ maxLength: 16 })),
       }),
     },
   )
@@ -166,12 +169,12 @@ export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
     },
     {
       query: t.Object({
-        supplierId: t.Optional(t.String()),
-        from: t.Optional(t.String()),
-        to: t.Optional(t.String()),
-        page: t.Optional(t.Numeric()),
-        limit: t.Optional(t.Numeric()),
-        format: t.Optional(t.String()),
+        supplierId: t.Optional(uuid),
+        from: t.Optional(dateStr),
+        to: t.Optional(dateStr),
+        page: t.Optional(t.Numeric({ minimum: 1 })),
+        limit: t.Optional(t.Numeric({ minimum: 1, maximum: 200 })),
+        format: t.Optional(t.String({ maxLength: 16 })),
       }),
     },
   )
@@ -200,11 +203,11 @@ export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
     },
     {
       query: t.Object({
-        warehouseId: t.Optional(t.String()),
-        asOf: t.Optional(t.String()),
-        page: t.Optional(t.Numeric()),
-        limit: t.Optional(t.Numeric()),
-        format: t.Optional(t.String()),
+        warehouseId: t.Optional(uuid),
+        asOf: t.Optional(dateStr),
+        page: t.Optional(t.Numeric({ minimum: 1 })),
+        limit: t.Optional(t.Numeric({ minimum: 1, maximum: 200 })),
+        format: t.Optional(t.String({ maxLength: 16 })),
       }),
     },
   )
@@ -233,11 +236,11 @@ export const reportRoutes = new Elysia({ prefix: '/api/v1/reports' })
     },
     {
       query: t.Object({
-        warehouseId: t.Optional(t.String()),
-        threshold: t.Optional(t.Numeric()),
-        page: t.Optional(t.Numeric()),
-        limit: t.Optional(t.Numeric()),
-        format: t.Optional(t.String()),
+        warehouseId: t.Optional(uuid),
+        threshold: t.Optional(t.Numeric({ minimum: 0 })),
+        page: t.Optional(t.Numeric({ minimum: 1 })),
+        limit: t.Optional(t.Numeric({ minimum: 1, maximum: 200 })),
+        format: t.Optional(t.String({ maxLength: 16 })),
       }),
     },
   );

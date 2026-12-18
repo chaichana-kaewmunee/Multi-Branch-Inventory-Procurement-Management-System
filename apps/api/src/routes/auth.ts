@@ -177,6 +177,6 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
       return { success: false, error: { code: 'NOT_FOUND', message: 'Session not found' } };
     }
     return { success: true, data: { revoked: true } };
-  });
+  }, { params: t.Object({ id: t.String({ format: 'uuid' }) }) });
 
 export { createSession, fail };

@@ -45,7 +45,7 @@ const [unit] = await db
 
 const [prod] = await db
   .insert(schema.products)
-  .values({ organizationId: org!.id, sku: `E2E-SKU-${run}`, name: 'E2E Widget', unitId: unit!.id })
+  .values({ organizationId: org!.id, sku: `E2E-SKU-${run}`, name: 'E2E Widget', unitId: unit!.id, unitCost: '100.000' })
   .returning({ id: schema.products.id });
 
 const [ownerRole] = await db.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.name, 'owner'));
@@ -62,6 +62,7 @@ await db.insert(schema.stockBalances).values({
   warehouseId: wh!.id,
   productId: prod!.id,
   quantity: '5.000',
+  unitCost: '100.000000',
 });
 
 await db.insert(schema.stockMovements).values({
@@ -70,6 +71,7 @@ await db.insert(schema.stockMovements).values({
   productId: prod!.id,
   movementType: 'receive',
   quantity: '5.000',
+  unitCost: '100.000000',
   referenceType: 'e2e_seed',
   referenceId: crypto.randomUUID(),
   createdBy: user.id,

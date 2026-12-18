@@ -54,8 +54,22 @@ export const auditRoutes = new Elysia({ prefix: '/api/v1' })
       if (query.entityType) where.push(eq(schema.auditLogs.entityType, query.entityType));
       if (query.entityId) where.push(eq(schema.auditLogs.entityId, query.entityId));
       if (query.userId) where.push(eq(schema.auditLogs.userId, query.userId));
-      if (query.from) where.push(gte(schema.auditLogs.createdAt, new Date(query.from)));
-      if (query.to) where.push(lte(schema.auditLogs.createdAt, new Date(query.to)));
+      if (query.from) {
+        const fromDate = new Date(query.from);
+        if (Number.isNaN(fromDate.getTime())) {
+          set.status = 400;
+          return errorBody('VALIDATION_ERROR', 'Invalid from date');
+        }
+        where.push(gte(schema.auditLogs.createdAt, fromDate));
+      }
+      if (query.to) {
+        const toDate = new Date(query.to);
+        if (Number.isNaN(toDate.getTime())) {
+          set.status = 400;
+          return errorBody('VALIDATION_ERROR', 'Invalid to date');
+        }
+        where.push(lte(schema.auditLogs.createdAt, toDate));
+      }
 
       const [totalRow] = await db.select({ count: count() }).from(schema.auditLogs).where(and(...where));
       const items = await db
@@ -70,13 +84,13 @@ export const auditRoutes = new Elysia({ prefix: '/api/v1' })
     },
     {
       query: t.Object({
-        entityType: t.Optional(t.String()),
-        entityId: t.Optional(t.String()),
-        userId: t.Optional(t.String()),
-        from: t.Optional(t.String()),
-        to: t.Optional(t.String()),
-        page: t.Optional(t.Numeric()),
-        limit: t.Optional(t.Numeric()),
+        entityType: t.Optional(t.String({ maxLength: 64 })),
+        entityId: t.Optional(t.String({ format: 'uuid' })),
+        userId: t.Optional(t.String({ format: 'uuid' })),
+        from: t.Optional(t.String({ maxLength: 64 })),
+        to: t.Optional(t.String({ maxLength: 64 })),
+        page: t.Optional(t.Numeric({ minimum: 1 })),
+        limit: t.Optional(t.Numeric({ minimum: 1, maximum: 200 })),
       }),
     },
   )
@@ -118,7 +132,7 @@ export const auditRoutes = new Elysia({ prefix: '/api/v1' })
       return errorBody('NOT_FOUND', 'Notification not found');
     }
     return { success: true, data: updated };
-  })
+  }, { params: t.Object({ id: t.String({ format: 'uuid' }) }) })
   .post('/audit/reconcile', async ({ request, set }) => {
     const g = await gate(request, 'audit.read');
     if (!g.ok) {

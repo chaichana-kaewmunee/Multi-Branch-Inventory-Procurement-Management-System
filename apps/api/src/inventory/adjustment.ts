@@ -14,12 +14,23 @@ import {
 
 const audit = new AuditService();
 
+const SIGNED_DECIMAL = /^-?\d+(\.\d{1,3})?$/;
+
 export class AdjustmentService {
   static async create(organizationId: string, userId: string, data: {
     warehouseId: string;
     reason: string;
     items: Array<{ productId: string; quantityChange: string; reason: string }>;
   }) {
+    if (data.items.length === 0) {
+      throw new Error('Adjustment must include at least one item');
+    }
+    for (const item of data.items) {
+      const qty = String(item.quantityChange).trim();
+      if (!SIGNED_DECIMAL.test(qty) || Number(qty) === 0) {
+        throw new Error('quantityChange must be a non-zero decimal with up to 3 places');
+      }
+    }
     const db = getDb();
     return await db.transaction(async (tx) => {
       const [wh] = await tx
@@ -99,7 +110,15 @@ export class AdjustmentService {
       if (adj.status !== 'draft') throw new Error('Adjustment is already posted or cancelled');
       if (adj.createdBy === userId) throw new Error('Creator cannot post their own adjustment');
 
-      const items = await tx.select().from(schema.inventoryAdjustmentItems).where(eq(schema.inventoryAdjustmentItems.adjustmentId, id));
+      const items = await tx
+        .select()
+        .from(schema.inventoryAdjustmentItems)
+        .where(
+          and(
+            eq(schema.inventoryAdjustmentItems.adjustmentId, id),
+            eq(schema.inventoryAdjustmentItems.organizationId, organizationId),
+          ),
+        );
 
       const docNo = await CounterService.increment(tx, organizationId, 'ADJ', new Date().getFullYear());
 

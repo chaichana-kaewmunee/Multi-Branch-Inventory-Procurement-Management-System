@@ -127,6 +127,13 @@
       "when": 1798000000000,
       "tag": "0018_inventory_wac_and_tenant_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798100000000,
+      "tag": "0019_rbac_lockout_and_idempotency_hardening",
+      "breakpoints": true
     }
   ]
 }

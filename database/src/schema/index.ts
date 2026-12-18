@@ -144,7 +144,35 @@ export const userBranchAccess = pgTable(
     membershipId: uuid('membership_id').notNull(),
     branchId: uuid('branch_id').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.membershipId, t.branchId] })]
+  (t) => [
+    primaryKey({ columns: [t.membershipId, t.branchId] }),
+    foreignKey({
+      name: 'user_branch_access_membership_fk',
+      columns: [t.membershipId],
+      foreignColumns: [memberships.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'user_branch_access_branch_fk',
+      columns: [t.branchId],
+      foreignColumns: [branches.id],
+    }).onDelete('cascade'),
+  ]
+);
+
+export const authLoginAttempts = pgTable(
+  'auth_login_attempts',
+  {
+    email: varchar('email', { length: 255 }).notNull(),
+    clientIp: varchar('client_ip', { length: 64 }).notNull(),
+    failedCount: integer('failed_count').notNull().default(1),
+    windowStartedAt: timestamp('window_started_at', { withTimezone: true }).notNull().defaultNow(),
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.email, t.clientIp] }),
+    index('auth_login_attempts_locked_until_idx').on(t.lockedUntil),
+    check('auth_login_attempts_failed_count_pos_ck', sql`${t.failedCount} >= 1`),
+  ]
 );
 
 /* ------------------------------------------------------------------ */
@@ -763,6 +791,7 @@ export const idempotencyKeys = pgTable(
   {
     id: id(),
     organizationId: uuid('organization_id').notNull(),
+    actorId: uuid('actor_id'),
     requestKey: varchar('request_key', { length: 200 }).notNull(),
     endpoint: varchar('endpoint', { length: 200 }).notNull(),
     requestHash: text('request_hash'),

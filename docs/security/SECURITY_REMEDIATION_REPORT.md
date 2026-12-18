@@ -33,4 +33,16 @@ All code-level remediation items, UI registration updates (`RegisterPage.tsx` or
 
 1. **Secrets & Proxy Trust:** Set strong production values for `SESSION_SECRET`, `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, and `TRUSTED_PROXIES` (matching the Caddy/Nginx reverse-proxy CIDR).
 2. **Demo Seed Guard:** `database/src/seed-demo.ts` fails closed when `NODE_ENV=production` (unless `ALLOW_DEMO_SEED=true` is explicitly set on an isolated demo instance).
-3. **Production Backups & Email:** Wire `scripts/backup-db.sh` to host cron/systemd + off-site storage and verify `RESEND_API_KEY` delivery on the target domain.
+3. **Production Backups & Email:** Wire `scripts/backup-db.sh` to host cron/systemd + off-site storage (optionally setting `BACKUP_AGE_RECIPIENT` for `age` encryption at rest) and verify `RESEND_API_KEY` delivery on the target domain.
+
+---
+
+## 4. Follow-Up Discovery Audit & Architectural Hardening (`0019`, 2026-12-19)
+
+A second full-repository discovery audit and architectural review remediated 11 defense-in-depth and branch/persistence findings (`SF-01`–`SF-11`) and verified `NV-02` / `NV-03`:
+
+- **Branch Scope & Relational Tenant Trigger (`SF-01`, `SF-06`):** Enforced caller `branchIds` filtering on `GET /api/v1/users` (`listUsers`) and added FKs + PostgreSQL trigger `user_branch_access_same_org_trg` (`0019_rbac_lockout_and_idempotency_hardening.sql`) blocking cross-organization branch assignments at the database level.
+- **Persistent PostgreSQL Scoped Lockouts (`SF-02`, `SF-09`):** Added `auth_login_attempts (email, client_ip, ...)` in PostgreSQL so per-`(email, trustedClientIp)` lockouts survive restarts, share across replicas, and clear transactionally inside `POST /api/v1/users/:id/unlock`.
+- **Actor-Bound Idempotency & Registration Race (`SF-03`, `SF-07`):** Added `actor_id` to `idempotency_keys` (`409 IDEMPOTENCY_KEY_REUSED` on cross-actor replay) and caught unique violation `23505` in `registerUser()` so concurrent duplicate registrations uniformly return `202 Accepted`.
+- **Exact SQL Ledger Reconciliation & Atomic Stock-Count Snapshot (`SF-05`):** Rewrote `StockReconciliationService.reconcile()` with `FULL OUTER JOIN` and exact PostgreSQL `TRIM_SCALE(numeric)` arithmetic (detecting orphaned `stock_movements` and precision drift), batched `submitStockCount` balance reads into a single MVCC snapshot, and validated `stock_movements_unit_cost_required_ck` (`convalidated = true`, `NV-03`).
+- **Input Bounds, CSP & Backup Integrity (`SF-04`, `SF-08`, `SF-10`, `SF-11`):** Standardized TypeBox UUID/date/array bounds, added strict `Content-Security-Policy` headers across `server.ts`, `nginx.conf`, and `Caddyfile`, added `gzip -t`, `.sha256`, and optional `age` encryption to `scripts/backup-db.sh`, and verified `bun audit --audit-level=high` (`0` advisories across `335` packages, `NV-02`). Current counts (`19/19` migrations, `65/65` unit tests, `151/151` integration tests, `6/6` Playwright E2E) are recorded in [`../VERIFICATION.md`](../VERIFICATION.md).

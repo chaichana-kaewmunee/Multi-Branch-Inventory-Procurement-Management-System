@@ -5,23 +5,27 @@ import { AdjustmentService } from '../inventory/adjustment.js';
 import { InsufficientStockError } from '../inventory/stock.js';
 import { idempotencyContextFromRequest, IdempotencyError } from '../idempotency.js';
 
+const uuid = t.String({ format: 'uuid' });
+
 export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
   .derive(async ({ request, set }) => {
     const auth = await requireSession(request, request.method);
     if ('status' in auth) {
       set.status = auth.status;
-      return { session: null };
+      return { session: null, authError: { status: auth.status, code: auth.code, message: auth.message } };
     }
-    return { 
-      session: { 
-        ...auth.ctx, 
-        activeOrganizationId: request.headers.get('x-active-organization') ?? auth.ctx.activeOrganizationId 
-      } 
+    return {
+      session: {
+        ...auth.ctx,
+        activeOrganizationId: request.headers.get('x-active-organization') ?? auth.ctx.activeOrganizationId,
+      },
+      authError: null,
     };
   })
-  .post('/', async ({ session, body, set }) => {
+  .post('/', async ({ session, authError, body, set }) => {
     if (!session) {
-      return;
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
     }
     const branchId = session.activeOrganizationId
       ? await resolveWarehouseBranch(session.activeOrganizationId, body.warehouseId)
@@ -55,18 +59,22 @@ export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
     }
   }, {
     body: t.Object({
-      warehouseId: t.String(),
-      reason: t.String(),
-      items: t.Array(t.Object({
-        productId: t.String(),
-        quantityChange: t.Numeric(),
-        reason: t.String(),
-      })),
+      warehouseId: uuid,
+      reason: t.String({ maxLength: 500 }),
+      items: t.Array(
+        t.Object({
+          productId: uuid,
+          quantityChange: t.Numeric(),
+          reason: t.String({ maxLength: 500 }),
+        }),
+        { maxItems: 100 },
+      ),
     }),
   })
-  .post('/:id/post', async ({ params, request, session, set }) => {
+  .post('/:id/post', async ({ params, request, session, authError, set }) => {
     if (!session) {
-      return;
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
     }
     const branchId = session.activeOrganizationId
       ? await resolveEntityBranch('adjustment', session.activeOrganizationId, params.id)
@@ -83,7 +91,7 @@ export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
       return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
     }
 
-    const idempotency = idempotencyContextFromRequest(request);
+    const idempotency = idempotencyContextFromRequest(request, null, session.userId);
     if ('error' in idempotency) {
       set.status = 422;
       return { success: false, error: { code: 'VALIDATION_ERROR', message: 'Idempotency-Key must be at most 200 characters' } };
@@ -108,4 +116,4 @@ export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
       set.status = 400;
       return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid adjustment request' } };
     }
-  });
+  }, { params: t.Object({ id: uuid }) });

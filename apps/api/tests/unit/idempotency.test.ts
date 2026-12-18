@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCachedRow } from '../../src/idempotency.js';
+import { createIdempotencyContext, parseCachedRow } from '../../src/idempotency.js';
 
 describe('cached idempotency response parsing', () => {
   it('revives only explicitly declared date fields', () => {
@@ -44,5 +44,16 @@ describe('cached idempotency response parsing', () => {
         'org-1',
       ),
     ).toBeNull();
+  });
+
+  it('attaches actorId to context while keeping payload requestHash stable (SF-07)', () => {
+    const ctxA = createIdempotencyContext('key-1', 'POST /api/v1/purchase-orders/1/approve', null, 'user-a');
+    const ctxB = createIdempotencyContext('key-1', 'POST /api/v1/purchase-orders/1/approve', null, 'user-b');
+    const ctxAnon = createIdempotencyContext('key-1', 'POST /api/v1/purchase-orders/1/approve');
+
+    expect(ctxA?.actorId).toBe('user-a');
+    expect(ctxB?.actorId).toBe('user-b');
+    expect(ctxAnon?.actorId).toBeUndefined();
+    expect(ctxA?.requestHash).toBe(ctxAnon?.requestHash);
   });
 });
