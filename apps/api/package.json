@@ -1,6 +1,7 @@
 {
   "name": "@stockflow/api",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "bun run --watch src/server.ts",

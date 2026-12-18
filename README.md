@@ -107,6 +107,8 @@ Historical reports remain in [Phase Gates](docs/12-PHASE-GATES.md) and [Security
 
 ## License
 
+Copyright (c) 2026 Chaichana Kaewmunee
+
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for the full text.
 
 The MIT License applies to this project's original code and documentation. Third-party
