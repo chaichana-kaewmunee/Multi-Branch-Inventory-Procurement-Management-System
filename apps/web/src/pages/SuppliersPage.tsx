@@ -62,7 +62,11 @@ export function SuppliersPage() {
   });
 
   const deactivate = useMutation({
-    mutationFn: (id: string) => apiRequest(`/api/v1/suppliers/${id}`, { method: 'DELETE' }),
+    mutationFn: (id: string) =>
+      apiRequest(`/api/v1/suppliers/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: false }),
+      }),
     onSuccess: () => {
       setDeactivateTarget(null);
       pushToast('Supplier deactivated', 'success');

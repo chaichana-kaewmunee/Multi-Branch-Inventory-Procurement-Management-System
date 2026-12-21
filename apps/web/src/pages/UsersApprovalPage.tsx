@@ -18,7 +18,7 @@ export function UsersApprovalPage() {
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
   const [filter, setFilter] = useState<'pending' | 'all'>('pending');
-  const [confirmAction, setConfirmAction] = useState<{ user: UserAccount; type: 'approve' | 'reject' } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{ user: UserAccount; type: 'approve' | 'reject' | 'unlock' } | null>(null);
 
   const query = useQuery({
     queryKey: ['admin-users', filter],
@@ -29,10 +29,16 @@ export function UsersApprovalPage() {
   });
 
   const mutation = useMutation({
-    mutationFn: ({ id, type }: { id: string; type: 'approve' | 'reject' }) =>
+    mutationFn: ({ id, type }: { id: string; type: 'approve' | 'reject' | 'unlock' }) =>
       apiRequest(`/api/v1/users/${id}/${type}`, { method: 'POST' }),
     onSuccess: (_data, vars) => {
-      pushToast(vars.type === 'approve' ? t('approvedEmailSent') : t('rejectedSuccess'), 'success');
+      const msg =
+        vars.type === 'approve'
+          ? t('approvedEmailSent')
+          : vars.type === 'unlock'
+            ? 'Account unlocked'
+            : t('rejectedSuccess');
+      pushToast(msg, 'success');
       setConfirmAction(null);
       void qc.invalidateQueries({ queryKey: ['admin-users'] });
     },
@@ -125,6 +131,16 @@ export function UsersApprovalPage() {
                     {t('reject')}
                   </Button>
                 </div>
+              ) : row.status === 'active' ? (
+                <div className="flex justify-end gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setConfirmAction({ user: row, type: 'unlock' })}
+                  >
+                    Unlock
+                  </Button>
+                </div>
               ) : (
                 <span className="text-xs text-[var(--ink-subtle)]">—</span>
               ),
@@ -134,13 +150,25 @@ export function UsersApprovalPage() {
 
       <ConfirmDialog
         open={confirmAction !== null}
-        title={confirmAction?.type === 'approve' ? t('approve') : t('reject')}
+        title={
+          confirmAction?.type === 'approve'
+            ? t('approve')
+            : confirmAction?.type === 'unlock'
+              ? 'Unlock Account'
+              : t('reject')
+        }
         description={
           confirmAction
             ? `${confirmAction.user.displayName} (${confirmAction.user.email})`
             : ''
         }
-        confirmLabel={confirmAction?.type === 'approve' ? t('approve') : t('reject')}
+        confirmLabel={
+          confirmAction?.type === 'approve'
+            ? t('approve')
+            : confirmAction?.type === 'unlock'
+              ? 'Unlock'
+              : t('reject')
+        }
         loading={mutation.isPending}
         onCancel={() => setConfirmAction(null)}
         onConfirm={() => {

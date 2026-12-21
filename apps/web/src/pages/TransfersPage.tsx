@@ -41,7 +41,7 @@ export function TransfersPage() {
 
   const transfers = useQuery({
     queryKey: ['transfers'],
-    queryFn: () => apiRequest<{ items: TransferRow[] }>('/inventory/transfers'),
+    queryFn: () => apiRequest<{ items: TransferRow[] }>('/api/v1/transfers'),
   });
 
   const warehouses = useQuery({
@@ -65,7 +65,7 @@ export function TransfersPage() {
       const dst = destinationWarehouseId || warehouseList[1]?.id || warehouseList[0]?.id || '';
       const prod = productList.find((p) => p.id === (productId || productList[0]?.id));
       if (!prod) throw new Error('Select a product');
-      return apiRequest('/inventory/transfers', {
+      return apiRequest('/api/v1/transfers', {
         method: 'POST',
         body: JSON.stringify({
           sourceWarehouseId: src,
@@ -93,7 +93,7 @@ export function TransfersPage() {
 
   const action = useMutation({
     mutationFn: ({ id, op }: { id: string; op: 'dispatch' | 'receive' | 'cancel' }) =>
-      apiRequest(`/inventory/transfers/${id}/${op}`, { method: 'POST', body: JSON.stringify({}) }),
+      apiRequest(`/api/v1/transfers/${id}/${op}`, { method: 'POST', body: JSON.stringify({}) }),
     onSuccess: (_data, vars) => {
       setConfirmOp(null);
       pushToast(`Transfer ${vars.op} succeeded`, 'success');
@@ -249,7 +249,7 @@ export function TransfersPage() {
         open={selectedId !== null}
         onClose={() => setSelectedId(null)}
         title={t('navTransfers')}
-        endpoint={selectedId ? `/inventory/transfers/${selectedId}` : null}
+        endpoint={selectedId ? `/api/v1/transfers/${selectedId}` : null}
       />
 
       <ConfirmDialog

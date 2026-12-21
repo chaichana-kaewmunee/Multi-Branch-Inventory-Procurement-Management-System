@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Badge,
   Button,
@@ -27,16 +27,23 @@ interface CreatedAdjustment {
 
 export function AdjustmentsPage() {
   const t = useT();
+  const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [recent, setRecent] = useState<CreatedAdjustment[]>([]);
   const [postTarget, setPostTarget] = useState<CreatedAdjustment | null>(null);
   const [warehouseId, setWarehouseId] = useState('');
-  const [productId, setProductId] = useState('');
-  const [quantityChange, setQuantityChange] = useState('1');
+  const [adjItems, setAdjItems] = useState<Array<{ productId: string; quantityChange: string }>>([
+    { productId: '', quantityChange: '1' },
+  ]);
   const [reason, setReason] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+
+  const adjustments = useQuery({
+    queryKey: ['adjustments'],
+    queryFn: () => apiRequest<{ items: CreatedAdjustment[] }>('/api/v1/adjustments'),
+  });
+  const recent = adjustments.data?.items ?? [];
 
   const warehouses = useQuery({
     queryKey: ['warehouses'],
@@ -55,27 +62,25 @@ export function AdjustmentsPage() {
 
   const createAdj = useMutation({
     mutationFn: () =>
-      apiRequest<CreatedAdjustment>('/inventory/adjustments', {
+      apiRequest<CreatedAdjustment>('/api/v1/adjustments', {
         method: 'POST',
         body: JSON.stringify({
           warehouseId: warehouseId || warehouseList[0]?.id,
           reason: reason.trim(),
-          items: [
-            {
-              productId: productId || productList[0]?.id,
-              quantityChange: Number(quantityChange),
-              reason: reason.trim(),
-            },
-          ],
+          items: adjItems.map((row) => ({
+            productId: row.productId || productList[0]?.id,
+            quantityChange: Number(row.quantityChange),
+            reason: reason.trim(),
+          })),
         }),
       }),
-    onSuccess: (created) => {
+    onSuccess: () => {
       setFormError(null);
       setDrawerOpen(false);
       setReason('');
-      setQuantityChange('1');
-      setRecent((prev) => [{ ...created, status: created.status ?? 'draft', reason: reason.trim() }, ...prev]);
+      setAdjItems([{ productId: '', quantityChange: '1' }]);
       pushToast('Stock adjustment draft created', 'success');
+      void qc.invalidateQueries({ queryKey: ['adjustments'] });
     },
     onError: (err) => {
       setFormError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
@@ -83,11 +88,11 @@ export function AdjustmentsPage() {
   });
 
   const postAdj = useMutation({
-    mutationFn: (id: string) => apiRequest(`/inventory/adjustments/${id}/post`, { method: 'POST', body: JSON.stringify({}) }),
-    onSuccess: (_data, id) => {
+    mutationFn: (id: string) => apiRequest(`/api/v1/adjustments/${id}/post`, { method: 'POST', body: JSON.stringify({}) }),
+    onSuccess: () => {
       setPostTarget(null);
-      setRecent((prev) => prev.map((r) => (r.id === id ? { ...r, status: 'posted' } : r)));
       pushToast('Stock adjustment posted to ledger', 'success');
+      void qc.invalidateQueries({ queryKey: ['adjustments'] });
     },
     onError: (err) => {
       pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
@@ -96,9 +101,12 @@ export function AdjustmentsPage() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const qty = Number(quantityChange);
-    if (!reason.trim() || !Number.isFinite(qty) || qty === 0) {
-      setFormError('Non-zero quantity change and reason are required');
+    if (
+      !reason.trim() ||
+      adjItems.length === 0 ||
+      adjItems.some((row) => !Number.isFinite(Number(row.quantityChange)) || Number(row.quantityChange) === 0)
+    ) {
+      setFormError('Non-zero quantity change for each item and reason are required');
       return;
     }
     createAdj.mutate();
@@ -184,19 +192,59 @@ export function AdjustmentsPage() {
               <option key={w.id} value={w.id}>{w.code} — {w.name}</option>
             ))}
           </Select>
-          <Select label={t('product')} value={productId || productList[0]?.id || ''} onChange={(e) => setProductId(e.target.value)}>
-            {productList.map((p) => (
-              <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[var(--ink-secondary)]">Line Items ({adjItems.length})</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setAdjItems((prev) => [...prev, { productId: '', quantityChange: '1' }])}
+              >
+                + Add Item
+              </Button>
+            </div>
+            {adjItems.map((row, idx) => (
+              <div key={idx} className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-hairline)] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--ink-muted)]">Item #{idx + 1}</span>
+                  {adjItems.length > 1 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="danger"
+                      onClick={() => setAdjItems((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+                <Select
+                  label={t('product')}
+                  value={row.productId || productList[0]?.id || ''}
+                  onChange={(e) =>
+                    setAdjItems((prev) => prev.map((it, i) => (i === idx ? { ...it, productId: e.target.value } : it)))
+                  }
+                >
+                  {productList.map((p) => (
+                    <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+                  ))}
+                </Select>
+                <Input
+                  type="number"
+                  step="1"
+                  label={`${t('quantity')} (+ / -)`}
+                  helperText="Use positive to add stock, negative to deduct stock"
+                  value={row.quantityChange}
+                  onChange={(e) =>
+                    setAdjItems((prev) =>
+                      prev.map((it, i) => (i === idx ? { ...it, quantityChange: e.target.value } : it)),
+                    )
+                  }
+                />
+              </div>
             ))}
-          </Select>
-          <Input
-            type="number"
-            step="1"
-            label={`${t('quantity')} (+ / -)`}
-            helperText="Use positive to add stock, negative to deduct stock"
-            value={quantityChange}
-            onChange={(e) => setQuantityChange(e.target.value)}
-          />
+          </div>
           <Input
             label={`${t('reasonLabel')} *`}
             value={reason}

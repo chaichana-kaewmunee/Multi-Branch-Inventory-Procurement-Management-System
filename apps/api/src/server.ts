@@ -8,8 +8,8 @@ import { catalogRoutes } from './routes/catalog.js';
 import { supplierRoutes } from './routes/suppliers.js';
 import { purchaseOrderRoutes } from './routes/purchase-orders.js';
 import { goodsReceiptRoutes } from './routes/goods-receipts.js';
-import { adjustmentRoutes } from './routes/adjustments.js';
-import { transferRoutes } from './routes/transfers.js';
+import { adjustmentRoutes, adjustmentV1Routes } from './routes/adjustments.js';
+import { transferRoutes, transferV1Routes } from './routes/transfers.js';
 import { stockCountRoutes } from './routes/stock-counts.js';
 import { reportRoutes } from './routes/reports.js';
 import { auditRoutes } from './routes/audit.js';
@@ -104,7 +104,9 @@ const app = new Elysia()
   .use(purchaseOrderRoutes)
   .use(goodsReceiptRoutes)
   .use(adjustmentRoutes)
+  .use(adjustmentV1Routes)
   .use(transferRoutes)
+  .use(transferV1Routes)
   .use(stockCountRoutes)
   .use(reportRoutes)
   .use(auditRoutes)

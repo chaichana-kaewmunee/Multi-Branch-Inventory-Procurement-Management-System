@@ -33,7 +33,8 @@ function logTransferError(
   );
 }
 
-export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
+export function createTransferRoutes(prefix: string) {
+  return new Elysia({ prefix })
   .derive(async ({ request, set }) => {
     const auth = await requireSession(request, request.method);
     if ('status' in auth) {
@@ -316,3 +317,7 @@ export const transferRoutes = new Elysia({ prefix: '/inventory/transfers' })
     }
     return { success: true, data: transfer };
   });
+}
+
+export const transferRoutes = createTransferRoutes('/inventory/transfers');
+export const transferV1Routes = createTransferRoutes('/api/v1/transfers');

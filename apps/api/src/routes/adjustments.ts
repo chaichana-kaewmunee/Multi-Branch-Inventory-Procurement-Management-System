@@ -1,5 +1,7 @@
 import { Elysia, t } from 'elysia';
-import { authorize, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import { getDb, schema } from '@stockflow/database';
+import { authorize, resolveAllowedWarehouseIds, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
 import { requireSession } from '../routes/auth.js';
 import { AdjustmentService } from '../inventory/adjustment.js';
 import { InsufficientStockError } from '../inventory/stock.js';
@@ -7,7 +9,8 @@ import { idempotencyContextFromRequest, IdempotencyError } from '../idempotency.
 
 const uuid = t.String({ format: 'uuid' });
 
-export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
+export function createAdjustmentRoutes(prefix: string) {
+  return new Elysia({ prefix })
   .derive(async ({ request, set }) => {
     const auth = await requireSession(request, request.method);
     if ('status' in auth) {
@@ -116,4 +119,89 @@ export const adjustmentRoutes = new Elysia({ prefix: '/inventory/adjustments' })
       set.status = 400;
       return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid adjustment request' } };
     }
+  }, { params: t.Object({ id: uuid }) })
+  .get('/', async ({ session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
+    const authResult = await authorize({
+      userId: session.userId,
+      organizationHeader: session.activeOrganizationId,
+      permission: 'inventory.read',
+    });
+    if (!('access' in authResult)) {
+      set.status = 403;
+      return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
+    }
+    const allowedWh = await resolveAllowedWarehouseIds(
+      authResult.access.organizationId,
+      authResult.access.branchIds,
+      authResult.access.isOrgWide,
+    );
+    if (allowedWh !== null && allowedWh.size === 0) {
+      return { success: true, data: { items: [] } };
+    }
+    const db = getDb();
+    const whereClause = allowedWh === null
+      ? eq(schema.inventoryAdjustments.organizationId, authResult.access.organizationId)
+      : and(
+          eq(schema.inventoryAdjustments.organizationId, authResult.access.organizationId),
+          inArray(schema.inventoryAdjustments.warehouseId, Array.from(allowedWh)),
+        );
+    const items = await db
+      .select()
+      .from(schema.inventoryAdjustments)
+      .where(whereClause)
+      .orderBy(desc(schema.inventoryAdjustments.createdAt))
+      .limit(50);
+    return { success: true, data: { items } };
+  })
+  .get('/:id', async ({ params, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('adjustment', session.activeOrganizationId, params.id)
+      : undefined;
+    const authResult = await authorize({
+      userId: session.userId,
+      organizationHeader: session.activeOrganizationId,
+      permission: 'inventory.read',
+      branchId,
+    });
+    if (!('access' in authResult)) {
+      set.status = 403;
+      return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
+    }
+    const db = getDb();
+    const [adjustment] = await db
+      .select()
+      .from(schema.inventoryAdjustments)
+      .where(
+        and(
+          eq(schema.inventoryAdjustments.id, params.id),
+          eq(schema.inventoryAdjustments.organizationId, authResult.access.organizationId),
+        ),
+      )
+      .limit(1);
+    if (!adjustment) {
+      set.status = 404;
+      return { success: false, error: { code: 'NOT_FOUND', message: 'Adjustment not found' } };
+    }
+    const items = await db
+      .select()
+      .from(schema.inventoryAdjustmentItems)
+      .where(
+        and(
+          eq(schema.inventoryAdjustmentItems.adjustmentId, adjustment.id),
+          eq(schema.inventoryAdjustmentItems.organizationId, authResult.access.organizationId),
+        ),
+      );
+    return { success: true, data: { ...adjustment, items } };
   }, { params: t.Object({ id: uuid }) });
+}
+
+export const adjustmentRoutes = createAdjustmentRoutes('/inventory/adjustments');
+export const adjustmentV1Routes = createAdjustmentRoutes('/api/v1/adjustments');

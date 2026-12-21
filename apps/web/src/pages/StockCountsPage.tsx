@@ -23,6 +23,7 @@ interface StockCountRow {
 }
 
 interface WarehouseRow { id: string; code: string; name: string; isActive: boolean }
+interface ProductRow { id: string; sku: string; name: string; status: string }
 
 export function StockCountsPage() {
   const t = useT();
@@ -31,6 +32,10 @@ export function StockCountsPage() {
 
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [recordTarget, setRecordTarget] = useState<StockCountRow | null>(null);
+  const [recordProductId, setRecordProductId] = useState('');
+  const [recordQty, setRecordQty] = useState('0');
+  const [recordError, setRecordError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmOp, setConfirmOp] = useState<{ count: StockCountRow; op: 'submit' | 'reconcile' | 'cancel' } | null>(null);
   const [warehouseId, setWarehouseId] = useState('');
@@ -48,7 +53,31 @@ export function StockCountsPage() {
     enabled: drawerOpen,
   });
 
+  const products = useQuery({
+    queryKey: ['products-all'],
+    queryFn: () => apiRequest<{ items: ProductRow[] }>('/api/v1/products?limit=100'),
+    enabled: recordTarget !== null,
+  });
+
   const warehouseList = (warehouses.data ?? []).filter((w) => w.isActive);
+  const productList = (products.data?.items ?? []).filter((p) => p.status === 'active');
+
+  const recordItems = useMutation({
+    mutationFn: ({ id, productId, countedQuantity }: { id: string; productId: string; countedQuantity: string }) =>
+      apiRequest(`/api/v1/stock-counts/${id}/items`, {
+        method: 'POST',
+        body: JSON.stringify({ items: [{ productId, countedQuantity }] }),
+      }),
+    onSuccess: () => {
+      setRecordTarget(null);
+      setRecordError(null);
+      pushToast('Counted quantity recorded', 'success');
+      void qc.invalidateQueries({ queryKey: ['stock-counts'] });
+    },
+    onError: (err) => {
+      setRecordError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+    },
+  });
 
   const createCount = useMutation({
     mutationFn: () =>
@@ -138,9 +167,22 @@ export function StockCountsPage() {
             render: (c) => (
               <div className="inline-flex gap-1.5">
                 {(c.status === 'draft' || c.status === 'counting') && (
-                  <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ count: c, op: 'submit' })}>
-                    Submit
-                  </Button>
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setRecordError(null);
+                        setRecordQty('0');
+                        setRecordTarget(c);
+                      }}
+                    >
+                      Record Count
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ count: c, op: 'submit' })}>
+                      Submit
+                    </Button>
+                  </>
                 )}
                 {c.status === 'submitted' && (
                   <Button size="sm" variant="primary" onClick={() => setConfirmOp({ count: c, op: 'reconcile' })}>
@@ -157,6 +199,66 @@ export function StockCountsPage() {
           },
         ]}
       />
+
+      <Drawer
+        open={recordTarget !== null}
+        onClose={() => setRecordTarget(null)}
+        title={recordTarget ? `Record Count — ${recordTarget.referencePeriod}` : 'Record Count'}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setRecordTarget(null)}>
+              {t('cancel')}
+            </Button>
+            <Button
+              loading={recordItems.isPending}
+              onClick={() => {
+                if (!recordTarget) return;
+                const pid = recordProductId || productList[0]?.id;
+                if (!pid) {
+                  setRecordError('Product is required');
+                  return;
+                }
+                const n = Number(recordQty);
+                if (!Number.isFinite(n) || n < 0) {
+                  setRecordError('Counted quantity must be a non-negative number');
+                  return;
+                }
+                recordItems.mutate({ id: recordTarget.id, productId: pid, countedQuantity: recordQty.trim() });
+              }}
+            >
+              Save Count
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <Select
+            label={t('navProducts')}
+            value={recordProductId || productList[0]?.id || ''}
+            onChange={(e) => setRecordProductId(e.target.value)}
+          >
+            {productList.map((p) => (
+              <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+            ))}
+          </Select>
+          <Input
+            label="Counted Quantity *"
+            type="number"
+            min="0"
+            step="0.001"
+            value={recordQty}
+            onChange={(e) => setRecordQty(e.target.value)}
+          />
+          {recordError && (
+            <div
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
+            >
+              {recordError}
+            </div>
+          )}
+        </div>
+      </Drawer>
 
       <Drawer
         open={drawerOpen}

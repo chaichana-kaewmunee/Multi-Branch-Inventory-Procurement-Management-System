@@ -55,8 +55,14 @@ export function GoodsReceiptsPage() {
   });
 
   const approvedPos = useQuery({
-    queryKey: ['purchase-orders', 'approved-for-grn'],
-    queryFn: () => apiRequest<{ items: PurchaseOrderSummary[] }>('/api/v1/purchase-orders?status=approved&limit=50'),
+    queryKey: ['purchase-orders', 'receivable-for-grn'],
+    queryFn: async () => {
+      const [approved, partial] = await Promise.all([
+        apiRequest<{ items: PurchaseOrderSummary[] }>('/api/v1/purchase-orders?status=approved&limit=50'),
+        apiRequest<{ items: PurchaseOrderSummary[] }>('/api/v1/purchase-orders?status=partially_received&limit=50'),
+      ]);
+      return { items: [...approved.items, ...partial.items] };
+    },
     enabled: drawerOpen,
   });
 
@@ -85,7 +91,8 @@ export function GoodsReceiptsPage() {
           items: [
             {
               poItemId: firstItem.id,
-              receivedQuantity: Number(receivedQty),
+              receivedQuantity: String(Number(receivedQty)),
+              damagedQuantity: '0',
             },
           ],
         }),

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Badge, Button, DataTable, useToastStore } from '../components/ui';
-import { apiRequest } from '../lib/api';
+import { apiRequest, ApiClientError } from '../lib/api';
 import { downloadCsv } from '../lib/csv';
 import { useT } from '../lib/i18n';
 
@@ -34,6 +34,24 @@ export function AuditLogsPage() {
       apiRequest<{ items: AuditLogRow[]; total: number }>(`/api/v1/audit-logs?${params.toString()}`),
   });
 
+  const reconcile = useMutation({
+    mutationFn: () =>
+      apiRequest<{ totalRows: number; mismatches: number }>('/api/v1/audit/reconcile', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    onSuccess: (res) => {
+      if (res.mismatches === 0) {
+        pushToast(`Ledger reconciled cleanly (${res.totalRows} balance rows verified)`, 'success');
+      } else {
+        pushToast(`Ledger reconciliation found ${res.mismatches} mismatch(es) across ${res.totalRows} rows`, 'danger');
+      }
+    },
+    onError: (err) => {
+      pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
+    },
+  });
+
   async function exportCsv() {
     setExporting(true);
     try {
@@ -63,6 +81,14 @@ export function AuditLogsPage() {
           <p className="text-xs text-[var(--ink-muted)]">{t('auditLogsSubtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={reconcile.isPending}
+            onClick={() => reconcile.mutate()}
+          >
+            Reconcile Ledger
+          </Button>
           <Button size="sm" variant="secondary" loading={exporting} onClick={() => void exportCsv()}>
             Export CSV (max 200)
           </Button>

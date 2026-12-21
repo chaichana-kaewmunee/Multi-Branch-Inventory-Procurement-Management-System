@@ -37,11 +37,14 @@ export function PurchaseOrdersPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmOp, setConfirmOp] = useState<{ po: PurchaseOrderRow; action: 'submit' | 'approve' | 'cancel' } | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<PurchaseOrderRow | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState<string | null>(null);
   const [supplierId, setSupplierId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
-  const [productId, setProductId] = useState('');
-  const [qty, setQty] = useState('10');
-  const [unitCost, setUnitCost] = useState('100');
+  const [poItems, setPoItems] = useState<Array<{ productId: string; orderedQuantity: string; unitCost: string }>>([
+    { productId: '', orderedQuantity: '10', unitCost: '100' },
+  ]);
   const [formError, setFormError] = useState<string | null>(null);
 
   const params = new URLSearchParams({ page: String(page), limit: '20' });
@@ -81,18 +84,17 @@ export function PurchaseOrdersPage() {
         body: JSON.stringify({
           supplierId: supplierId || supplierList[0]?.id,
           warehouseId: warehouseId || warehouseList[0]?.id,
-          items: [
-            {
-              productId: productId || productList[0]?.id,
-              orderedQuantity: Number(qty),
-              unitCost: Number(unitCost),
-            },
-          ],
+          items: poItems.map((row) => ({
+            productId: row.productId || productList[0]?.id,
+            orderedQuantity: Number(row.orderedQuantity),
+            unitCost: Number(row.unitCost),
+          })),
         }),
       }),
     onSuccess: () => {
       setFormError(null);
       setDrawerOpen(false);
+      setPoItems([{ productId: '', orderedQuantity: '10', unitCost: '100' }]);
       pushToast('Draft PO created', 'success');
       void qc.invalidateQueries({ queryKey: ['purchase-orders'] });
     },
@@ -114,10 +116,28 @@ export function PurchaseOrdersPage() {
     },
   });
 
+  const rejectPo = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      apiRequest(`/api/v1/purchase-orders/${id}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }),
+    onSuccess: () => {
+      setRejectTarget(null);
+      setRejectReason('');
+      setRejectError(null);
+      pushToast('PO rejected', 'success');
+      void qc.invalidateQueries({ queryKey: ['purchase-orders'] });
+    },
+    onError: (err) => {
+      setRejectError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+    },
+  });
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (Number(qty) <= 0 || Number(unitCost) < 0) {
-      setFormError('Quantity must be > 0 and unit cost >= 0');
+    if (poItems.length === 0 || poItems.some((row) => Number(row.orderedQuantity) <= 0 || Number(row.unitCost) < 0)) {
+      setFormError('Each item requires quantity > 0 and unit cost >= 0');
       return;
     }
     createPo.mutate();
@@ -192,11 +212,24 @@ export function PurchaseOrdersPage() {
                   </Button>
                 )}
                 {po.status === 'submitted' && (
-                  <Button size="sm" variant="primary" onClick={() => setConfirmOp({ po, action: 'approve' })}>
-                    Approve
-                  </Button>
+                  <>
+                    <Button size="sm" variant="primary" onClick={() => setConfirmOp({ po, action: 'approve' })}>
+                      Approve
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => {
+                        setRejectReason('');
+                        setRejectError(null);
+                        setRejectTarget(po);
+                      }}
+                    >
+                      Reject
+                    </Button>
+                  </>
                 )}
-                {(po.status === 'draft' || po.status === 'submitted') && (
+                {(po.status === 'draft' || po.status === 'approved') && (
                   <Button size="sm" variant="danger" onClick={() => setConfirmOp({ po, action: 'cancel' })}>
                     Cancel
                   </Button>
@@ -206,6 +239,50 @@ export function PurchaseOrdersPage() {
           },
         ]}
       />
+
+      <Drawer
+        open={rejectTarget !== null}
+        onClose={() => setRejectTarget(null)}
+        title={rejectTarget ? `Reject ${rejectTarget.documentNo}` : 'Reject Purchase Order'}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setRejectTarget(null)}>
+              {t('cancel')}
+            </Button>
+            <Button
+              variant="danger"
+              loading={rejectPo.isPending}
+              onClick={() => {
+                if (!rejectTarget) return;
+                if (!rejectReason.trim()) {
+                  setRejectError('Rejection reason is required');
+                  return;
+                }
+                rejectPo.mutate({ id: rejectTarget.id, reason: rejectReason.trim() });
+              }}
+            >
+              Reject PO
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <Input
+            label="Rejection Reason *"
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="Explain why this purchase order is rejected"
+          />
+          {rejectError && (
+            <div
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
+            >
+              {rejectError}
+            </div>
+          )}
+        </div>
+      </Drawer>
 
       <Drawer
         open={drawerOpen}
@@ -233,14 +310,71 @@ export function PurchaseOrdersPage() {
               <option key={w.id} value={w.id}>{w.code} — {w.name}</option>
             ))}
           </Select>
-          <Select label={t('product')} value={productId || productList[0]?.id || ''} onChange={(e) => setProductId(e.target.value)}>
-            {productList.map((p) => (
-              <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[var(--ink-secondary)]">Line Items ({poItems.length})</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setPoItems((prev) => [...prev, { productId: '', orderedQuantity: '1', unitCost: '0' }])}
+              >
+                + Add Item
+              </Button>
+            </div>
+            {poItems.map((row, idx) => (
+              <div key={idx} className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-hairline)] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--ink-muted)]">Item #{idx + 1}</span>
+                  {poItems.length > 1 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="danger"
+                      onClick={() => setPoItems((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+                <Select
+                  label={t('product')}
+                  value={row.productId || productList[0]?.id || ''}
+                  onChange={(e) =>
+                    setPoItems((prev) => prev.map((it, i) => (i === idx ? { ...it, productId: e.target.value } : it)))
+                  }
+                >
+                  {productList.map((p) => (
+                    <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+                  ))}
+                </Select>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    type="number"
+                    min="1"
+                    label={t('quantity')}
+                    value={row.orderedQuantity}
+                    onChange={(e) =>
+                      setPoItems((prev) =>
+                        prev.map((it, i) => (i === idx ? { ...it, orderedQuantity: e.target.value } : it)),
+                      )
+                    }
+                  />
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    label={t('unitCost')}
+                    value={row.unitCost}
+                    onChange={(e) =>
+                      setPoItems((prev) =>
+                        prev.map((it, i) => (i === idx ? { ...it, unitCost: e.target.value } : it)),
+                      )
+                    }
+                  />
+                </div>
+              </div>
             ))}
-          </Select>
-          <div className="grid grid-cols-2 gap-3">
-            <Input type="number" min="1" label={t('quantity')} value={qty} onChange={(e) => setQty(e.target.value)} />
-            <Input type="number" min="0" step="0.01" label={t('unitCost')} value={unitCost} onChange={(e) => setUnitCost(e.target.value)} />
           </div>
           {formError && (
             <div
