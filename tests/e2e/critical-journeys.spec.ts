@@ -30,7 +30,7 @@ test('critical journeys: login, dashboard, i18n, navigation, reports, and logout
   await expect(page.getByText('E2E Owner')).toBeVisible();
 
   // 3. Toggle i18n TH <-> EN
-  const langBtn = page.locator('header button').first();
+  const langBtn = page.getByRole('button', { name: /TH \/ EN|EN \/ TH/ });
   await langBtn.click();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
