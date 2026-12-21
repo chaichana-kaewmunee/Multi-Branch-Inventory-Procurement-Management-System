@@ -45,6 +45,21 @@ test('critical journeys: login, dashboard, i18n, navigation, reports, and logout
   await page.getByRole('button', { name: 'Low Stock' }).click();
   await expect(page.getByText('E2E Widget')).toBeVisible();
 
+  // 5b. P0-P2 workflows: multi-item Adjustment via /api/v1/adjustments & Ledger Reconciliation
+  await page.locator('aside nav a[href="/adjustments"]').click();
+  await expect(page).toHaveURL(/\/adjustments$/);
+  await page.getByRole('button', { name: /\+ New Adjustment/i }).click();
+  await page.getByRole('button', { name: /\+ Add Item/i }).click();
+  const reasonText = `E2E multi-item adj ${Date.now().toString(36)}`;
+  await page.locator('form#adjustment-form input[type="text"], form#adjustment-form input:not([type])').last().fill(reasonText);
+  await page.getByRole('button', { name: /Create Draft/i }).click();
+  await expect(page.getByText(reasonText)).toBeVisible();
+
+  await page.locator('aside nav a[href="/audit-logs"]').click();
+  await expect(page).toHaveURL(/\/audit-logs$/);
+  await page.getByRole('button', { name: /Reconcile Ledger/i }).click();
+  await expect(page.getByText(/Ledger reconciled cleanly/i)).toBeVisible();
+
   // 6. Logout
   await page.locator('header button').last().click();
   await expect(page).toHaveURL(/\/login$/);
