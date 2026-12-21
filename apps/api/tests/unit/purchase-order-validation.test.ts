@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-// AuditService initializes a lazy drizzle client wrapper at import time;
+// AuditService & auth/service initialize config/db wrappers at import time;
 // no network connection is made unless a query/transaction is executed.
+process.env.NODE_ENV ??= 'test';
 process.env.DATABASE_URL ??= 'postgres://unit:unit@127.0.0.1:5432/unit_test';
+process.env.SESSION_SECRET ??= 'unit-test-session-secret-must-be-at-least-32-chars';
 
 const { createPurchaseOrder, MAX_PURCHASE_ORDER_ITEMS } = await import(
   '../../src/procurement/purchase-order-service.js'
