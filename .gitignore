@@ -26,3 +26,5 @@ test-results/
 
 # local dev tools
 .codegraph/
+
+THREAT-MODEL.md
