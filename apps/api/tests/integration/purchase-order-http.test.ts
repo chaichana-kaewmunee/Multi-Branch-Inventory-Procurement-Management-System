@@ -264,6 +264,43 @@ describe('purchase order create HTTP', () => {
     expect(bad.status).toBe(422);
   });
 
+  it('enforces item count bounds (1..100) and creates no PO, items, or audit logs on invalid counts', async () => {
+    const s = await userWithRole('mgr-item-bounds', 'manager');
+    const makeItems = (n: number) =>
+      Array.from({ length: n }, () => ({ productId: productA, orderedQuantity: 1, unitCost: 2.5 }));
+
+    const countBefore = async () => {
+      const [pos, poItems, logs] = await Promise.all([
+        db.select({ id: schema.purchaseOrders.id }).from(schema.purchaseOrders).where(eq(schema.purchaseOrders.createdBy, s.userId)),
+        db.select({ id: schema.purchaseOrderItems.id }).from(schema.purchaseOrderItems).where(eq(schema.purchaseOrderItems.organizationId, orgA)),
+        db
+          .select({ id: schema.auditLogs.id })
+          .from(schema.auditLogs)
+          .where(and(eq(schema.auditLogs.organizationId, orgA), eq(schema.auditLogs.userId, s.userId), eq(schema.auditLogs.action, 'PURCHASE_ORDER_CREATED'))),
+      ]);
+      return { pos: pos.length, poItems: poItems.length, logs: logs.length };
+    };
+
+    const before = await countBefore();
+
+    // 0 items, missing items, 101 items, 1000 items -> all rejected with 422
+    expect((await req('POST', '/api/v1/purchase-orders', s, orgA, { ...validBody(), items: [] })).status).toBe(422);
+    expect((await req('POST', '/api/v1/purchase-orders', s, orgA, { supplierId: supplierA, warehouseId: warehouseA })).status).toBe(422);
+    expect((await req('POST', '/api/v1/purchase-orders', s, orgA, { ...validBody(), items: makeItems(101) })).status).toBe(422);
+    expect((await req('POST', '/api/v1/purchase-orders', s, orgA, { ...validBody(), items: makeItems(1000) })).status).toBe(422);
+
+    const afterInvalid = await countBefore();
+    expect(afterInvalid).toEqual(before);
+
+    // 1 item -> accepted (201)
+    const oneRes = await req('POST', '/api/v1/purchase-orders', s, orgA, { ...validBody(), items: makeItems(1) });
+    expect(oneRes.status).toBe(201);
+
+    // 100 items -> accepted (201)
+    const hundredRes = await req('POST', '/api/v1/purchase-orders', s, orgA, { ...validBody(), items: makeItems(100) });
+    expect(hundredRes.status).toBe(201);
+  });
+
   it('auditor (no purchase.create) gets 403 Permission denied', async () => {
     const s = await userWithRole('auditor-po', 'auditor');
     const res = await req('POST', '/api/v1/purchase-orders', s, orgA, validBody());

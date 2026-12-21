@@ -86,14 +86,23 @@ function withinScale(value: number, places: number): boolean {
  */
 export type AfterSupplierLockHook = () => Promise<void>;
 
+export const MAX_PURCHASE_ORDER_ITEMS = 100;
+
 export async function createPurchaseOrder(
   orgId: string,
   userId: string,
   input: CreatePurchaseOrderInput,
   afterSupplierLock?: AfterSupplierLockHook,
 ): Promise<Result<PurchaseOrderRow>> {
-  if (input.items.length === 0) {
+  if (!Array.isArray(input.items) || input.items.length === 0) {
     return fail(422, 'EMPTY_ITEMS', 'Purchase order needs at least one item');
+  }
+  if (input.items.length > MAX_PURCHASE_ORDER_ITEMS) {
+    return fail(
+      422,
+      'VALIDATION_ERROR',
+      `Purchase order allows at most ${MAX_PURCHASE_ORDER_ITEMS} items`,
+    );
   }
   for (const item of input.items) {
     if (!withinScale(item.orderedQuantity, 3)) {

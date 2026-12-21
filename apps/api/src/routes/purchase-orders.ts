@@ -82,6 +82,7 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
             orderedQuantity: t.Number({ exclusiveMinimum: 0 }),
             unitCost: t.Number({ minimum: 0 }),
           }),
+          { minItems: 1, maxItems: 100 },
         ),
       }),
     },
