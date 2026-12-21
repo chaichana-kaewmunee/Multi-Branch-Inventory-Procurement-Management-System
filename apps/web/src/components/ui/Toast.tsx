@@ -44,15 +44,12 @@ export function ToastViewport() {
   if (toasts.length === 0) return null;
 
   return (
-    <div
-      aria-live="polite"
-      aria-atomic="false"
-      className="fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2"
-    >
+    <div className="fixed inset-x-4 bottom-4 z-50 flex flex-col gap-2 sm:inset-x-auto sm:right-4 sm:w-full sm:max-w-sm">
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          role="status"
+          role={toast.variant === 'danger' ? 'alert' : 'status'}
+          aria-live={toast.variant === 'danger' ? 'assertive' : 'polite'}
           className={`flex items-start justify-between gap-3 rounded-[var(--radius-md)] border px-3.5 py-2.5 text-sm shadow-[var(--shadow-overlay)] ${VARIANT_STYLES[toast.variant]}`}
         >
           <span>{toast.message}</span>

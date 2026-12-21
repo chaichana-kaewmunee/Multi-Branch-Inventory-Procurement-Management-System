@@ -135,6 +135,9 @@ export function AdjustmentsPage() {
       <DataTable
         rows={recent}
         rowKey={(r) => r.id}
+        loading={adjustments.isLoading}
+        error={adjustments.isError ? adjustments.error.message : null}
+        onRetry={() => void adjustments.refetch()}
         columns={[
           {
             key: 'id',

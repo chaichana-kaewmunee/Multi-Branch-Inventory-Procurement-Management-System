@@ -149,6 +149,7 @@ export function PurchaseOrdersPage() {
         <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navPurchaseOrders')}</h1>
         <div className="flex items-center gap-2">
           <select
+            aria-label={t('status')}
             value={status}
             onChange={(e) => {
               setStatus(e.target.value);
@@ -157,12 +158,14 @@ export function PurchaseOrdersPage() {
             className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
           >
             <option value="">{t('all')} — {t('status')}</option>
-            <option value="draft">draft</option>
-            <option value="submitted">submitted</option>
-            <option value="approved">approved</option>
-            <option value="partially_received">partially_received</option>
-            <option value="fully_received">fully_received</option>
-            <option value="cancelled">cancelled</option>
+            <option value="draft">Draft</option>
+            <option value="submitted">Submitted</option>
+            <option value="approved">Approved</option>
+            <option value="partially_received">Partially Received</option>
+            <option value="fully_received">Fully Received</option>
+            <option value="closed">Closed</option>
+            <option value="rejected">Rejected</option>
+            <option value="cancelled">Cancelled</option>
           </select>
           <Button
             size="sm"

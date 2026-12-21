@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -151,6 +155,7 @@ jobs:
       - name: Run Playwright E2E suite
         run: |
           cat <<'EOF' > .env
+          NODE_ENV=development
           DATABASE_URL=postgresql://api_user:ci_api_password_123@127.0.0.1:5432/stockflow
           ADMIN_DATABASE_URL=postgresql://stockflow:stockflow@127.0.0.1:5432/stockflow
           SESSION_SECRET=ci-test-session-secret-must-be-at-least-32-chars

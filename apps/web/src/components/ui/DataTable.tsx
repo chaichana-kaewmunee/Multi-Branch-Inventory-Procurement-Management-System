@@ -19,6 +19,8 @@ export interface DataTableProps<T> {
   error?: string | null;
   onRetry?: () => void;
   emptyLabel?: string;
+  emptyDescription?: string;
+  emptyAction?: ReactNode;
   onRowClick?: (row: T) => void;
   pagination?: {
     page: number;
@@ -36,6 +38,8 @@ export function DataTable<T>({
   error = null,
   onRetry,
   emptyLabel,
+  emptyDescription,
+  emptyAction,
   onRowClick,
   pagination,
 }: DataTableProps<T>) {
@@ -43,7 +47,7 @@ export function DataTable<T>({
 
   if (loading) return <LoadingState />;
   if (error) return <ErrorState message={error} onRetry={onRetry} />;
-  if (rows.length === 0) return <EmptyState label={emptyLabel} />;
+  if (rows.length === 0) return <EmptyState label={emptyLabel} description={emptyDescription} action={emptyAction} />;
 
   return (
     <div className="space-y-3">
@@ -66,9 +70,20 @@ export function DataTable<T>({
             {rows.map((row) => (
               <tr
                 key={rowKey(row)}
+                tabIndex={onRowClick ? 0 : undefined}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
+                onKeyDown={
+                  onRowClick
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onRowClick(row);
+                        }
+                      }
+                    : undefined
+                }
                 className={`h-[var(--row-height-dense)] transition-colors hover:bg-[var(--bg-surface-hover)] ${
-                  onRowClick ? 'cursor-pointer' : ''
+                  onRowClick ? 'sf-focus-ring cursor-pointer' : ''
                 }`}
               >
                 {columns.map((col) => (
@@ -90,7 +105,7 @@ export function DataTable<T>({
       {pagination && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span className="sf-tabular">
-            {t('page')} {pagination.page} · {t('showingRecords')} {rows.length} {t('ofTotal')} {pagination.total}
+            {t('page')} {pagination.page} / {Math.max(1, Math.ceil(pagination.total / pagination.limit))} ({t('showingRecords')} {rows.length} {t('ofTotal')} {pagination.total})
           </span>
           <div className="flex items-center gap-2">
             <Button

@@ -110,6 +110,12 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      <a
+        href="#main-content"
+        className="sf-focus-ring sr-only fixed top-2 left-2 z-50 rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-medium text-[var(--ink-on-accent)] focus:not-sr-only"
+      >
+        Skip to content
+      </a>
       <aside className="hidden w-60 shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] md:flex">
         <div className="border-b border-[var(--border-hairline)] px-4 py-3.5">
           <div className="text-sm font-bold tracking-wide text-[var(--accent-primary)]">{t('appTitle')}</div>
@@ -134,18 +140,15 @@ export function AppShell() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 md:px-6">
           <div className="flex items-center gap-3">
-            <span
-              role="button"
-              tabIndex={0}
+            <button
+              type="button"
               aria-label={t('openMenu')}
+              aria-expanded={mobileMenuOpen}
               onClick={() => setMobileMenuOpen(true)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') setMobileMenuOpen(true);
-              }}
-              className="sf-focus-ring inline-flex cursor-pointer items-center rounded-[var(--radius-sm)] border border-[var(--border-hairline)] px-2 py-1 text-xs font-medium text-[var(--ink-primary)] md:hidden"
+              className="sf-focus-ring inline-flex cursor-pointer items-center rounded-[var(--radius-sm)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-surface-hover)] md:hidden"
             >
               ☰
-            </span>
+            </button>
             <OrgSwitcher />
           </div>
 
@@ -176,7 +179,7 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-6">
+        <main id="main-content" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-6">
           <Outlet />
         </main>
       </div>

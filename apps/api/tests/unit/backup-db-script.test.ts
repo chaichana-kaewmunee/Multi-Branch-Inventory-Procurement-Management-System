@@ -11,7 +11,7 @@ function findBash(): string | null {
   const candidates =
     process.platform === 'win32'
       ? ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe']
-      : ['/usr/bin/env', '/bin/bash', '/usr/bin/bash'];
+      : ['/bin/bash', '/usr/bin/bash'];
   for (const c of candidates) {
     if (existsSync(c)) return c;
   }

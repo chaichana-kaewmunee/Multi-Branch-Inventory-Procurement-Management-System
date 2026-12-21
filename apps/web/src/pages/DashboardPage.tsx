@@ -43,23 +43,33 @@ export function DashboardPage() {
   if (!dash.data) return <EmptyState />;
 
   const d = dash.data;
-  const cards = [
+
+  const attentionItems = [
+    {
+      label: t('kpiLowStockItems'),
+      value: d.lowStockItems,
+      to: '/reports',
+      alert: d.lowStockItems > 0,
+    },
+    {
+      label: t('kpiOpenPurchaseOrders'),
+      value: d.openPurchaseOrders,
+      to: '/purchase-orders',
+      alert: false,
+    },
+    {
+      label: t('kpiPendingTransfers'),
+      value: d.pendingTransfers,
+      to: '/transfers',
+      alert: false,
+    },
+  ];
+
+  const ledgerMetrics = [
     { label: t('kpiActiveProducts'), value: d.activeProducts, to: '/products' },
     { label: t('kpiActiveWarehouses'), value: d.activeWarehouses, to: '/warehouses' },
     { label: t('kpiTotalStockUnits'), value: d.totalStockUnits, to: '/reports' },
-    { label: t('kpiOpenPurchaseOrders'), value: d.openPurchaseOrders, to: '/purchase-orders' },
-    { label: t('kpiPendingTransfers'), value: d.pendingTransfers, to: '/transfers' },
-    { label: t('kpiLowStockItems'), value: d.lowStockItems, to: '/reports', alert: d.lowStockItems > 0 },
     { label: t('kpiTotalMovements'), value: d.totalMovements, to: '/reports' },
-  ];
-
-  const quickActions = [
-    { to: '/products', label: t('navProducts') },
-    { to: '/purchase-orders', label: t('navPurchaseOrders') },
-    { to: '/goods-receipts', label: t('navGoodsReceipts') },
-    { to: '/transfers', label: t('navTransfers') },
-    { to: '/stock-counts', label: t('navStockCounts') },
-    { to: '/reports', label: t('navReports') },
   ];
 
   return (
@@ -67,30 +77,64 @@ export function DashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navDashboard')}</h1>
         <div className="flex flex-wrap gap-2">
-          {quickActions.map((a) => (
-            <Link
-              key={a.to}
-              to={a.to}
-              className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
-            >
-              {a.label}
-            </Link>
-          ))}
+          <Link
+            to="/purchase-orders"
+            className="sf-focus-ring rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-medium text-[var(--ink-on-accent)] transition-colors hover:bg-[var(--accent-primary-hover)]"
+          >
+            {t('navPurchaseOrders')}
+          </Link>
+          <Link
+            to="/goods-receipts"
+            className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-surface-hover)]"
+          >
+            {t('navGoodsReceipts')}
+          </Link>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-        {cards.map((c) => (
+      {/* Operational Attention Strip: actionable queues */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {attentionItems.map((item) => (
           <Link
-            key={c.label}
-            to={c.to}
-            className="sf-focus-ring block rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[var(--border-strong)]"
+            key={item.label}
+            to={item.to}
+            className={`sf-focus-ring block rounded-[var(--radius-lg)] border p-4 transition-colors ${
+              item.alert
+                ? 'border-[var(--status-warning-border)] bg-[var(--status-warning-bg)]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
+            }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[var(--ink-muted)]">{c.label}</span>
-              {c.alert && <Badge variant="warning">Low</Badge>}
+              <span
+                className={`text-xs font-medium ${
+                  item.alert ? 'text-[var(--status-warning-ink)]' : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                {item.label}
+              </span>
+              {item.alert && <Badge variant="warning">Attention</Badge>}
             </div>
-            <div className="sf-tabular mt-2 text-2xl font-bold text-[var(--ink-primary)]">{c.value}</div>
+            <div
+              className={`sf-tabular mt-2 font-mono text-2xl font-bold ${
+                item.alert ? 'text-[var(--status-warning-ink)]' : 'text-[var(--ink-primary)]'
+              }`}
+            >
+              {item.value}
+            </div>
+          </Link>
+        ))}
+      </div>
+
+      {/* Inventory Ledger Summary Strip: balanced 4-column hairline bar */}
+      <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border-hairline)] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] lg:grid-cols-4 lg:divide-y-0">
+        {ledgerMetrics.map((m) => (
+          <Link
+            key={m.label}
+            to={m.to}
+            className="sf-focus-ring block px-4 py-3.5 transition-colors hover:bg-[var(--bg-surface-hover)]"
+          >
+            <div className="text-xs font-medium text-[var(--ink-muted)]">{m.label}</div>
+            <div className="sf-tabular mt-1 font-mono text-lg font-semibold text-[var(--ink-primary)]">{m.value}</div>
           </Link>
         ))}
       </div>

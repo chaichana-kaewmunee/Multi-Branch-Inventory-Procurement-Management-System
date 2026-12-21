@@ -32,7 +32,18 @@ interface PurchaseOrderSummary {
 interface PurchaseOrderDetail {
   id: string;
   warehouseId: string;
-  items: Array<{ id: string; productId: string; orderedQuantity: string | number }>;
+  items: Array<{
+    id: string;
+    productId: string;
+    quantity?: string | number;
+    orderedQuantity?: string | number;
+    receivedQuantity?: string | number;
+  }>;
+}
+
+interface GrnLineInput {
+  receivedQuantity: string;
+  damagedQuantity: string;
 }
 
 export function GoodsReceiptsPage() {
@@ -44,7 +55,7 @@ export function GoodsReceiptsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [poId, setPoId] = useState('');
-  const [receivedQty, setReceivedQty] = useState('1');
+  const [lineInputs, setLineInputs] = useState<Record<string, GrnLineInput>>({});
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmOp, setConfirmOp] = useState<{ grn: GoodsReceiptRow; op: 'post' | 'cancel' } | null>(null);
@@ -75,11 +86,42 @@ export function GoodsReceiptsPage() {
     enabled: drawerOpen && Boolean(activePoId),
   });
 
+  const poItems = poDetail.data?.items ?? [];
+
+  function getLineValue(item: PurchaseOrderDetail['items'][number], index: number): GrnLineInput {
+    const existing = lineInputs[item.id];
+    if (existing) return existing;
+    const ordered = Number(item.quantity ?? item.orderedQuantity ?? 0);
+    const alreadyReceived = Number(item.receivedQuantity ?? 0);
+    const remaining = Math.max(0, ordered - alreadyReceived);
+    const defaultReceived = remaining > 0 ? String(index === 0 ? Math.min(remaining, 1) : 0) : '0';
+    return { receivedQuantity: defaultReceived, damagedQuantity: '0' };
+  }
+
+  function updateLine(itemId: string, patch: Partial<GrnLineInput>, fallback: GrnLineInput) {
+    setLineInputs((prev) => ({
+      ...prev,
+      [itemId]: { ...(prev[itemId] ?? fallback), ...patch },
+    }));
+  }
+
   const createGrn = useMutation({
     mutationFn: () => {
-      const firstItem = poDetail.data?.items?.[0];
-      if (!poDetail.data || !firstItem) {
+      if (!poDetail.data || poItems.length === 0) {
         throw new Error('Selected PO has no line items');
+      }
+      const payloadItems = poItems
+        .map((item, idx) => {
+          const val = getLineValue(item, idx);
+          return {
+            poItemId: item.id,
+            receivedQuantity: String(Number(val.receivedQuantity || '0')),
+            damagedQuantity: String(Number(val.damagedQuantity || '0')),
+          };
+        })
+        .filter((i) => Number(i.receivedQuantity) > 0 || Number(i.damagedQuantity) > 0);
+      if (payloadItems.length === 0) {
+        throw new Error('Enter received or damaged quantity > 0 for at least one line item');
       }
       return apiRequest('/api/v1/goods-receipts', {
         method: 'POST',
@@ -88,19 +130,14 @@ export function GoodsReceiptsPage() {
           warehouseId: poDetail.data.warehouseId,
           receivedDate: new Date().toISOString().slice(0, 10),
           notes: notes.trim() || undefined,
-          items: [
-            {
-              poItemId: firstItem.id,
-              receivedQuantity: String(Number(receivedQty)),
-              damagedQuantity: '0',
-            },
-          ],
+          items: payloadItems,
         }),
       });
     },
     onSuccess: () => {
       setFormError(null);
       setDrawerOpen(false);
+      setLineInputs({});
       setNotes('');
       pushToast('Goods receipt created', 'success');
       void qc.invalidateQueries({ queryKey: ['goods-receipts'] });
@@ -129,8 +166,21 @@ export function GoodsReceiptsPage() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!activePoId || Number(receivedQty) <= 0) {
-      setFormError('Select an approved PO and enter received quantity > 0');
+    if (!activePoId || poItems.length === 0) {
+      setFormError('Select an approved PO with line items');
+      return;
+    }
+    const vals = poItems.map((item, idx) => getLineValue(item, idx));
+    const hasInvalid = vals.some(
+      (v) =>
+        !Number.isFinite(Number(v.receivedQuantity)) ||
+        Number(v.receivedQuantity) < 0 ||
+        !Number.isFinite(Number(v.damagedQuantity)) ||
+        Number(v.damagedQuantity) < 0,
+    );
+    const hasPositive = vals.some((v) => Number(v.receivedQuantity) > 0 || Number(v.damagedQuantity) > 0);
+    if (hasInvalid || !hasPositive) {
+      setFormError('Enter non-negative quantities and at least one item with received or damaged quantity > 0');
       return;
     }
     createGrn.mutate();
@@ -212,7 +262,14 @@ export function GoodsReceiptsPage() {
         }
       >
         <form id="grn-form" onSubmit={handleSubmit} className="space-y-4">
-          <Select label="Approved Purchase Order *" value={activePoId} onChange={(e) => setPoId(e.target.value)}>
+          <Select
+            label="Approved Purchase Order *"
+            value={activePoId}
+            onChange={(e) => {
+              setPoId(e.target.value);
+              setLineInputs({});
+            }}
+          >
             {poList.length === 0 ? (
               <option value="">No approved POs available</option>
             ) : (
@@ -223,13 +280,58 @@ export function GoodsReceiptsPage() {
               ))
             )}
           </Select>
-          <Input
-            type="number"
-            min="1"
-            label={`${t('quantity')} *`}
-            value={receivedQty}
-            onChange={(e) => setReceivedQty(e.target.value)}
-          />
+
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-[var(--ink-primary)]">Line Items ({poItems.length})</div>
+            {poDetail.isLoading ? (
+              <p className="text-xs text-[var(--ink-muted)]">{t('loading')}</p>
+            ) : poItems.length === 0 ? (
+              <p className="text-xs text-[var(--ink-muted)]">No line items available for the selected PO.</p>
+            ) : (
+              <div className="space-y-2">
+                {poItems.map((item, idx) => {
+                  const val = getLineValue(item, idx);
+                  const ordered = Number(item.quantity ?? item.orderedQuantity ?? 0);
+                  const alreadyReceived = Number(item.receivedQuantity ?? 0);
+                  const remaining = Math.max(0, ordered - alreadyReceived);
+                  return (
+                    <div
+                      key={item.id}
+                      className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono font-medium text-[var(--ink-primary)]">
+                          Item #{idx + 1} ({item.productId.slice(0, 8)}…)
+                        </span>
+                        <span className="sf-tabular text-[var(--ink-muted)]">
+                          Ordered: {ordered} / Remaining: {remaining}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Input
+                          type="number"
+                          min="0"
+                          step="any"
+                          label={`${t('quantity')} *`}
+                          value={val.receivedQuantity}
+                          onChange={(e) => updateLine(item.id, { receivedQuantity: e.target.value }, val)}
+                        />
+                        <Input
+                          type="number"
+                          min="0"
+                          step="any"
+                          label="Damaged Qty"
+                          value={val.damagedQuantity}
+                          onChange={(e) => updateLine(item.id, { damagedQuantity: e.target.value }, val)}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <Input
             label="Notes"
             value={notes}
