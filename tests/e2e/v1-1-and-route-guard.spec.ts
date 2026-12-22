@@ -55,6 +55,8 @@ test('route guard blocks unauthorized URLs and V1.1 PR + Stock Reservation flows
   await page.goto('/purchase-orders');
   await page.getByRole('button', { name: 'Requisitions (PR)' }).click();
   await page.getByRole('button', { name: /\+ New PR/i }).click();
+  await expect(page.locator('form#pr-form select').nth(0).locator('option').first()).toBeAttached();
+  await expect(page.locator('form#pr-form select').nth(1).locator('option').first()).toBeAttached();
   const prReason = `E2E PR ${Date.now().toString(36)}`;
   await page.locator('form#pr-form input[placeholder="Restock low items"]').fill(prReason);
   await page.getByRole('button', { name: /Create Draft PR/i }).click();
