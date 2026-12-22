@@ -134,6 +134,13 @@
       "when": 1798100000000,
       "tag": "0019_rbac_lockout_and_idempotency_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798200000000,
+      "tag": "0020_v1_1_zero_budget_enhancements",
+      "breakpoints": true
     }
   ]
 }

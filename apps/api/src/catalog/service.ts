@@ -78,14 +78,36 @@ export async function getProduct(orgId: string, id: string): Promise<ProductRow 
   return row ?? null;
 }
 
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export async function createProduct(
   orgId: string,
   userId: string,
-  input: { sku: string; name: string; categoryId?: string; unitId: string; unitCost?: string },
+  input: {
+    sku: string;
+    name: string;
+    categoryId?: string;
+    unitId: string;
+    unitCost?: string;
+    imageUrl?: string;
+    variantAttributes?: Record<string, string>;
+    binLocation?: string;
+  },
 ): Promise<Result<ProductRow>> {
   const unitCost = input.unitCost ?? '0';
   if (!/^\d{1,15}(\.\d{1,3})?$/.test(unitCost)) {
     return fail(422, 'VALIDATION_ERROR', 'Unit cost must be a non-negative decimal with up to 3 places');
+  }
+  const cleanImageUrl = input.imageUrl?.trim() || null;
+  if (cleanImageUrl && !isValidHttpUrl(cleanImageUrl)) {
+    return fail(422, 'VALIDATION_ERROR', 'imageUrl must be a valid http(s) URL');
   }
   const db = getDb();
   const [unit] = await db
@@ -115,6 +137,9 @@ export async function createProduct(
             unitId: input.unitId,
             categoryId: input.categoryId ?? null,
             unitCost,
+            imageUrl: cleanImageUrl,
+            variantAttributes: input.variantAttributes ?? null,
+            binLocation: input.binLocation?.trim() || null,
           })
           .returning();
         await audit.log(
@@ -141,15 +166,42 @@ export async function updateProduct(
   orgId: string,
   userId: string,
   id: string,
-  patch: { name?: string; categoryId?: string; unitCost?: string },
+  patch: {
+    name?: string;
+    categoryId?: string;
+    unitCost?: string;
+    imageUrl?: string | null;
+    variantAttributes?: Record<string, string> | null;
+    binLocation?: string | null;
+  },
 ): Promise<Result<ProductRow>> {
-  const sets: { name?: string; categoryId?: string; unitCost?: string } = {};
+  const sets: {
+    name?: string;
+    categoryId?: string;
+    unitCost?: string;
+    imageUrl?: string | null;
+    variantAttributes?: Record<string, string> | null;
+    binLocation?: string | null;
+  } = {};
   if (patch.name !== undefined) sets.name = patch.name.trim();
   if (patch.unitCost !== undefined) {
     if (!/^\d{1,15}(\.\d{1,3})?$/.test(patch.unitCost)) {
       return fail(422, 'VALIDATION_ERROR', 'Unit cost must be a non-negative decimal with up to 3 places');
     }
     sets.unitCost = patch.unitCost;
+  }
+  if (patch.imageUrl !== undefined) {
+    const clean = patch.imageUrl?.trim() || null;
+    if (clean && !isValidHttpUrl(clean)) {
+      return fail(422, 'VALIDATION_ERROR', 'imageUrl must be a valid http(s) URL');
+    }
+    sets.imageUrl = clean;
+  }
+  if (patch.variantAttributes !== undefined) {
+    sets.variantAttributes = patch.variantAttributes;
+  }
+  if (patch.binLocation !== undefined) {
+    sets.binLocation = patch.binLocation?.trim() || null;
   }
   if (patch.categoryId !== undefined) {
     if (!(await categoryInOrg(orgId, patch.categoryId))) {

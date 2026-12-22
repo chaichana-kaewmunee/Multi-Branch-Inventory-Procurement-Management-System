@@ -51,9 +51,13 @@ export function GoodsReceiptsPage() {
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
 
+  const [tab, setTab] = useState<'grn' | 'quarantine'>('grn');
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [resolveTarget, setResolveTarget] = useState<{ id: string; sku: string; quantity: string } | null>(null);
+  const [resolveStatus, setResolveStatus] = useState<'claimed' | 'returned' | 'written_off'>('claimed');
+  const [resolveNotes, setResolveNotes] = useState('');
   const [poId, setPoId] = useState('');
   const [lineInputs, setLineInputs] = useState<Record<string, GrnLineInput>>({});
   const [notes, setNotes] = useState('');
@@ -63,6 +67,40 @@ export function GoodsReceiptsPage() {
   const grns = useQuery({
     queryKey: ['goods-receipts', page],
     queryFn: () => apiRequest<{ items: GoodsReceiptRow[]; total: number }>(`/api/v1/goods-receipts?page=${page}&limit=20`),
+  });
+
+  const quarantine = useQuery({
+    queryKey: ['quarantine'],
+    queryFn: () =>
+      apiRequest<{
+        items: Array<{
+          id: string;
+          warehouseCode: string;
+          sku: string;
+          productName: string;
+          quantity: string;
+          status: string;
+          notes: string | null;
+        }>;
+      }>('/api/v1/quarantine'),
+    enabled: tab === 'quarantine',
+  });
+
+  const resolveQuarantine = useMutation({
+    mutationFn: () =>
+      apiRequest(`/api/v1/quarantine/${resolveTarget!.id}/resolve`, {
+        method: 'POST',
+        body: JSON.stringify({ status: resolveStatus, notes: resolveNotes.trim() || undefined }),
+      }),
+    onSuccess: () => {
+      setResolveTarget(null);
+      setResolveNotes('');
+      pushToast('Quarantine record resolved', 'success');
+      void qc.invalidateQueries({ queryKey: ['quarantine'] });
+    },
+    onError: (err) => {
+      pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
+    },
   });
 
   const approvedPos = useQuery({
@@ -189,19 +227,40 @@ export function GoodsReceiptsPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navGoodsReceipts')}</h1>
-        <Button
-          size="sm"
-          onClick={() => {
-            setFormError(null);
-            setDrawerOpen(true);
-          }}
-        >
-          + New GRN
-        </Button>
+        <div className="flex items-center gap-3">
+          <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navGoodsReceipts')}</h1>
+          <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setTab('grn')}
+              className={`rounded-[var(--radius-sm)] px-2.5 py-1 font-medium ${tab === 'grn' ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]' : 'text-[var(--ink-muted)]'}`}
+            >
+              Goods Receipts
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('quarantine')}
+              className={`rounded-[var(--radius-sm)] px-2.5 py-1 font-medium ${tab === 'quarantine' ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]' : 'text-[var(--ink-muted)]'}`}
+            >
+              Quarantine & Claims
+            </button>
+          </div>
+        </div>
+        {tab === 'grn' && (
+          <Button
+            size="sm"
+            onClick={() => {
+              setFormError(null);
+              setDrawerOpen(true);
+            }}
+          >
+            + New GRN
+          </Button>
+        )}
       </div>
 
-      <DataTable
+      {tab === 'grn' ? (
+        <DataTable
         rows={grns.data?.items ?? []}
         rowKey={(g) => g.id}
         onRowClick={(g) => setSelectedId(g.id)}
@@ -245,6 +304,65 @@ export function GoodsReceiptsPage() {
           },
         ]}
       />
+      ) : (
+        <DataTable
+          rows={quarantine.data?.items ?? []}
+          rowKey={(q) => q.id}
+          loading={quarantine.isLoading}
+          error={quarantine.isError ? quarantine.error.message : null}
+          onRetry={() => void quarantine.refetch()}
+          columns={[
+            {
+              key: 'warehouse',
+              header: t('warehouse'),
+              render: (q) => <span className="text-[var(--ink-muted)]">{q.warehouseCode}</span>,
+            },
+            {
+              key: 'sku',
+              header: t('sku'),
+              render: (q) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{q.sku}</span>,
+            },
+            {
+              key: 'productName',
+              header: t('product'),
+              render: (q) => <span className="font-medium text-[var(--ink-primary)]">{q.productName}</span>,
+            },
+            {
+              key: 'quantity',
+              header: 'Damaged Qty',
+              align: 'right',
+              numeric: true,
+              render: (q) => <span className="sf-tabular font-mono font-semibold text-[var(--status-danger-ink)]">{q.quantity}</span>,
+            },
+            {
+              key: 'status',
+              header: t('status'),
+              render: (q) => <Badge variant={statusToBadgeVariant(q.status)}>{q.status}</Badge>,
+            },
+            {
+              key: 'actions',
+              header: t('actions'),
+              align: 'right',
+              render: (q) =>
+                q.status === 'open' ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setResolveStatus('claimed');
+                      setResolveNotes(q.notes ?? '');
+                      setResolveTarget({ id: q.id, sku: q.sku, quantity: q.quantity });
+                    }}
+                  >
+                    Resolve
+                  </Button>
+                ) : (
+                  <span className="text-xs text-[var(--ink-subtle)]">—</span>
+                ),
+            },
+          ]}
+        />
+      )}
 
       <Drawer
         open={drawerOpen}
@@ -347,6 +465,31 @@ export function GoodsReceiptsPage() {
             </div>
           )}
         </form>
+      </Drawer>
+
+      <Drawer
+        open={resolveTarget !== null}
+        onClose={() => setResolveTarget(null)}
+        title={resolveTarget ? `Resolve Quarantine — ${resolveTarget.sku} (${resolveTarget.quantity})` : 'Resolve Quarantine'}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setResolveTarget(null)}>
+              {t('cancel')}
+            </Button>
+            <Button loading={resolveQuarantine.isPending} onClick={() => resolveQuarantine.mutate()}>
+              Save Resolution
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <Select label="Resolution" value={resolveStatus} onChange={(e) => setResolveStatus(e.target.value as typeof resolveStatus)}>
+            <option value="claimed">Claimed with Supplier</option>
+            <option value="returned">Returned to Supplier</option>
+            <option value="written_off">Written Off</option>
+          </Select>
+          <Input label="Notes" value={resolveNotes} onChange={(e) => setResolveNotes(e.target.value)} placeholder="Claim / RMA reference" />
+        </div>
       </Drawer>
 
       <DocumentDetailDrawer

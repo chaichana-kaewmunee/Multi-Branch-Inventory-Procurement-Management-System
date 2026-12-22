@@ -1,4 +1,6 @@
 import { Elysia, t } from 'elysia';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { getDb, schema } from '@stockflow/database';
 import { requireSession } from './auth.js';
 import { authorize, resolveAllowedWarehouseIds, resolveEntityBranch, resolveWarehouseBranch } from '../auth/rbac.js';
 import {
@@ -42,6 +44,115 @@ async function gate(request: Request, permission: string, branchId?: string) {
 const uuid = t.String({ format: 'uuid' });
 
 export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
+  .get('/schedules', async ({ request, set }) => {
+    const g = await gate(request, 'count.read');
+    if (!g.ok) {
+      set.status = g.status;
+      return g.body;
+    }
+    const allowedWh = await resolveAllowedWarehouseIds(g.orgId, g.branchIds, g.isOrgWide);
+    const db = getDb();
+    const where = [eq(schema.cycleCountSchedules.organizationId, g.orgId)];
+    if (allowedWh !== null) {
+      if (allowedWh.size === 0) where.push(sql`false`);
+      else where.push(inArray(schema.cycleCountSchedules.warehouseId, Array.from(allowedWh)));
+    }
+    const items = await db
+      .select({
+        id: schema.cycleCountSchedules.id,
+        warehouseId: schema.cycleCountSchedules.warehouseId,
+        warehouseCode: schema.warehouses.code,
+        name: schema.cycleCountSchedules.name,
+        frequencyDays: schema.cycleCountSchedules.frequencyDays,
+        nextDueDate: schema.cycleCountSchedules.nextDueDate,
+        lastRunAt: schema.cycleCountSchedules.lastRunAt,
+        isActive: schema.cycleCountSchedules.isActive,
+      })
+      .from(schema.cycleCountSchedules)
+      .innerJoin(schema.warehouses, eq(schema.cycleCountSchedules.warehouseId, schema.warehouses.id))
+      .where(and(...where))
+      .orderBy(desc(schema.cycleCountSchedules.nextDueDate))
+      .limit(50);
+    return { success: true, data: { items } };
+  })
+  .post(
+    '/schedules',
+    async ({ body, request, set }) => {
+      const g = await gate(request, 'count.create');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const branchId = await resolveWarehouseBranch(g.orgId, body.warehouseId);
+      if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const db = getDb();
+      const [created] = await db
+        .insert(schema.cycleCountSchedules)
+        .values({
+          organizationId: g.orgId,
+          warehouseId: body.warehouseId,
+          name: body.name.trim(),
+          frequencyDays: body.frequencyDays,
+          nextDueDate: new Date(body.nextDueDate),
+          createdBy: g.userId,
+        })
+        .returning();
+      set.status = 201;
+      return { success: true, data: created };
+    },
+    {
+      body: t.Object({
+        warehouseId: uuid,
+        name: t.String({ minLength: 1, maxLength: 200 }),
+        frequencyDays: t.Integer({ minimum: 1, maximum: 365 }),
+        nextDueDate: t.String({ format: 'date' }),
+      }),
+    },
+  )
+  .post(
+    '/schedules/:id/run',
+    async ({ params, request, set }) => {
+      const g = await gate(request, 'count.create');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const db = getDb();
+      const [schedule] = await db
+        .select()
+        .from(schema.cycleCountSchedules)
+        .where(and(eq(schema.cycleCountSchedules.id, params.id), eq(schema.cycleCountSchedules.organizationId, g.orgId)))
+        .limit(1);
+      if (!schedule) {
+        set.status = 404;
+        return errorBody('NOT_FOUND', 'Cycle count schedule not found');
+      }
+      const branchId = await resolveWarehouseBranch(g.orgId, schedule.warehouseId);
+      if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const now = new Date();
+      const r = await createStockCount(g.orgId, g.userId, {
+        warehouseId: schedule.warehouseId,
+        referencePeriod: `${schedule.name.slice(0, 12)}-${now.toISOString().slice(0, 10)}`.slice(0, 20),
+      });
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      const nextDue = new Date(now.getTime() + schedule.frequencyDays * 86_400_000);
+      await db
+        .update(schema.cycleCountSchedules)
+        .set({ lastRunAt: now, nextDueDate: nextDue })
+        .where(eq(schema.cycleCountSchedules.id, schedule.id));
+      return { success: true, data: r.value };
+    },
+    { params: t.Object({ id: uuid }) },
+  )
   .get(
     '/',
     async ({ query, request, set }) => {

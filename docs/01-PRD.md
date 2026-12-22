@@ -81,9 +81,22 @@ forecasting, native mobile apps, payment gateways, multi-currency accounting.
 | 09 | Reports         | P2       | Dashboard, valuation, movements, purchases, aging, CSV | BI tool integration       |
 | 10 | Audit           | P1       | Audit trail, document events, notifications (simple)    | Email/SMS delivery        |
 
-Variants, requisitions, reservations and bin-level balances are **deferred to
-V2** to keep the inventory core small and verifiable — noted as backlog, not
-promised features.
+Variants, requisitions, reservations and bin-level balances are **deferred from V1**
+to keep the inventory core small and verifiable.
+
+### V1.1 Zero-Budget Enhancements (Planned — No External Paid Services)
+
+To expand warehouse and procurement capabilities with **zero infrastructure/API cost** (using only the existing PostgreSQL, Bun/Elysia, and React stack), the following modules are promoted from backlog into V1.1 scope:
+
+| Priority | Feature | Zero-Budget Design |
+| -------- | ------- | ------------------ |
+| **P1** | **Purchase Requisitions (PR)** | Internal request workflow (`draft → submitted → approved → converted_to_po` / `rejected`) that converts approved PRs directly into Draft POs. |
+| **P1** | **Quarantine & Supplier Claims** | Track `damagedQuantity` from GRNs into a quarantine/claim register (`open → claimed / returned / written_off`) without polluting sellable stock. |
+| **P1** | **Stock Reservations** | Add `reserved_quantity` to `stock_balances` (`available = quantity - reserved_quantity`) to lock stock for approved transfers/orders before dispatch. |
+| **P2** | **Product Variants & Image URL** | Parent/variant attributes (e.g. size/color) and external `imageUrl` (no paid object-storage required). |
+| **P2** | **Bin/Shelf Tags & Cycle Count Schedules** | Lightweight bin/shelf location labels on products/warehouses and DB-driven cycle-count due reminders (no external cron/worker service). |
+
+**Remains Out of Scope (Zero-Budget Policy):** Full accounting/GL, payroll, payment gateways, multi-currency accounting, live e-commerce sync, paid AI forecasting APIs, and native iOS/Android apps (use responsive web instead).
 
 ---
 

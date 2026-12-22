@@ -30,8 +30,15 @@ export function StockCountsPage() {
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
 
+  const [tab, setTab] = useState<'counts' | 'schedules'>('counts');
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [schedDrawerOpen, setSchedDrawerOpen] = useState(false);
+  const [schedWarehouseId, setSchedWarehouseId] = useState('');
+  const [schedName, setSchedName] = useState('');
+  const [schedFreq, setSchedFreq] = useState('30');
+  const [schedDue, setSchedDue] = useState(new Date().toISOString().slice(0, 10));
+  const [schedError, setSchedError] = useState<string | null>(null);
   const [recordTarget, setRecordTarget] = useState<StockCountRow | null>(null);
   const [recordProductId, setRecordProductId] = useState('');
   const [recordQty, setRecordQty] = useState('0');
@@ -51,7 +58,60 @@ export function StockCountsPage() {
   const warehouses = useQuery({
     queryKey: ['warehouses'],
     queryFn: () => apiRequest<WarehouseRow[]>('/api/v1/warehouses'),
-    enabled: drawerOpen,
+    enabled: drawerOpen || schedDrawerOpen,
+  });
+
+  const schedules = useQuery({
+    queryKey: ['stock-count-schedules'],
+    queryFn: () =>
+      apiRequest<{
+        items: Array<{
+          id: string;
+          warehouseCode: string;
+          name: string;
+          frequencyDays: number;
+          nextDueDate: string;
+          lastRunAt: string | null;
+        }>;
+      }>('/api/v1/stock-counts/schedules'),
+    enabled: tab === 'schedules',
+  });
+
+  const createSchedule = useMutation({
+    mutationFn: () =>
+      apiRequest('/api/v1/stock-counts/schedules', {
+        method: 'POST',
+        body: JSON.stringify({
+          warehouseId: schedWarehouseId || warehouseList[0]?.id,
+          name: schedName.trim(),
+          frequencyDays: Number(schedFreq),
+          nextDueDate: schedDue,
+        }),
+      }),
+    onSuccess: () => {
+      setSchedDrawerOpen(false);
+      setSchedName('');
+      setSchedError(null);
+      pushToast('Cycle count schedule created', 'success');
+      void qc.invalidateQueries({ queryKey: ['stock-count-schedules'] });
+    },
+    onError: (err) => {
+      setSchedError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+    },
+  });
+
+  const runSchedule = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest(`/api/v1/stock-counts/schedules/${id}/run`, { method: 'POST', body: JSON.stringify({}) }),
+    onSuccess: () => {
+      pushToast('Cycle count started', 'success');
+      setTab('counts');
+      void qc.invalidateQueries({ queryKey: ['stock-counts'] });
+      void qc.invalidateQueries({ queryKey: ['stock-count-schedules'] });
+    },
+    onError: (err) => {
+      pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
+    },
   });
 
   const products = useQuery({
@@ -135,19 +195,50 @@ export function StockCountsPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navStockCounts')}</h1>
-        <Button
-          size="sm"
-          onClick={() => {
-            setFormError(null);
-            setDrawerOpen(true);
-          }}
-        >
-          + New Stock Count
-        </Button>
+        <div className="flex items-center gap-3">
+          <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navStockCounts')}</h1>
+          <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setTab('counts')}
+              className={`rounded-[var(--radius-sm)] px-2.5 py-1 font-medium ${tab === 'counts' ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]' : 'text-[var(--ink-muted)]'}`}
+            >
+              Stock Counts
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('schedules')}
+              className={`rounded-[var(--radius-sm)] px-2.5 py-1 font-medium ${tab === 'schedules' ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]' : 'text-[var(--ink-muted)]'}`}
+            >
+              Cycle Schedules
+            </button>
+          </div>
+        </div>
+        {tab === 'counts' ? (
+          <Button
+            size="sm"
+            onClick={() => {
+              setFormError(null);
+              setDrawerOpen(true);
+            }}
+          >
+            + New Stock Count
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            onClick={() => {
+              setSchedError(null);
+              setSchedDrawerOpen(true);
+            }}
+          >
+            + New Schedule
+          </Button>
+        )}
       </div>
 
-      <DataTable
+      {tab === 'counts' ? (
+        <DataTable
         rows={counts.data?.items ?? []}
         rowKey={(c) => c.id}
         onRowClick={(c) => setSelectedId(c.id)}
@@ -211,6 +302,54 @@ export function StockCountsPage() {
           },
         ]}
       />
+      ) : (
+        <DataTable
+          rows={schedules.data?.items ?? []}
+          rowKey={(s) => s.id}
+          loading={schedules.isLoading}
+          error={schedules.isError ? schedules.error.message : null}
+          onRetry={() => void schedules.refetch()}
+          columns={[
+            {
+              key: 'name',
+              header: 'Schedule',
+              render: (s) => <span className="font-medium text-[var(--ink-primary)]">{s.name}</span>,
+            },
+            {
+              key: 'warehouse',
+              header: t('warehouse'),
+              render: (s) => <span className="text-[var(--ink-muted)]">{s.warehouseCode}</span>,
+            },
+            {
+              key: 'frequency',
+              header: 'Every (days)',
+              render: (s) => <span className="sf-tabular font-mono text-xs">{s.frequencyDays}d</span>,
+            },
+            {
+              key: 'nextDueDate',
+              header: 'Next Due',
+              render: (s) => {
+                const overdue = new Date(s.nextDueDate).getTime() <= Date.now();
+                return (
+                  <Badge variant={overdue ? 'warning' : 'neutral'}>
+                    {new Date(s.nextDueDate).toLocaleDateString()} {overdue ? '(Due)' : ''}
+                  </Badge>
+                );
+              },
+            },
+            {
+              key: 'actions',
+              header: t('actions'),
+              align: 'right',
+              render: (s) => (
+                <Button size="sm" variant="primary" loading={runSchedule.isPending} onClick={() => runSchedule.mutate(s.id)}>
+                  Run Now
+                </Button>
+              ),
+            },
+          ]}
+        />
+      )}
 
       <Drawer
         open={recordTarget !== null}
@@ -343,6 +482,49 @@ export function StockCountsPage() {
               className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
             >
               {formError}
+            </div>
+          )}
+        </form>
+      </Drawer>
+
+      <Drawer
+        open={schedDrawerOpen}
+        onClose={() => setSchedDrawerOpen(false)}
+        title="New Cycle Count Schedule"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setSchedDrawerOpen(false)}>
+              {t('cancel')}
+            </Button>
+            <Button type="submit" form="sched-form" loading={createSchedule.isPending}>
+              Create Schedule
+            </Button>
+          </div>
+        }
+      >
+        <form
+          id="sched-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!schedName.trim() || Number(schedFreq) < 1) {
+              setSchedError('Schedule name and frequency >= 1 day are required');
+              return;
+            }
+            createSchedule.mutate();
+          }}
+          className="space-y-4"
+        >
+          <Select label={t('warehouse')} value={schedWarehouseId || warehouseList[0]?.id || ''} onChange={(e) => setSchedWarehouseId(e.target.value)}>
+            {warehouseList.map((w) => (
+              <option key={w.id} value={w.id}>{w.code} — {w.name}</option>
+            ))}
+          </Select>
+          <Input label="Schedule Name *" value={schedName} onChange={(e) => setSchedName(e.target.value)} placeholder="Monthly A-Class Count" />
+          <Input type="number" min="1" max="365" label="Frequency (days) *" value={schedFreq} onChange={(e) => setSchedFreq(e.target.value)} />
+          <Input type="date" label="Next Due Date *" value={schedDue} onChange={(e) => setSchedDue(e.target.value)} />
+          {schedError && (
+            <div role="alert" className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
+              {schedError}
             </div>
           )}
         </form>

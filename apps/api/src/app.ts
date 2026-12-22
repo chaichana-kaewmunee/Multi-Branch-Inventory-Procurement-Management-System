@@ -7,6 +7,8 @@ import { authRoutes } from './routes/auth.js';
 import { catalogRoutes } from './routes/catalog.js';
 import { supplierRoutes } from './routes/suppliers.js';
 import { purchaseOrderRoutes } from './routes/purchase-orders.js';
+import { purchaseRequisitionRoutes } from './routes/purchase-requisitions.js';
+import { quarantineRoutes } from './routes/quarantine.js';
 import { goodsReceiptRoutes } from './routes/goods-receipts.js';
 import { adjustmentRoutes, adjustmentV1Routes } from './routes/adjustments.js';
 import { transferRoutes, transferV1Routes } from './routes/transfers.js';
@@ -252,6 +254,8 @@ export function createApp(options: CreateAppOptions = {}) {
     .use(catalogRoutes)
     .use(supplierRoutes)
     .use(purchaseOrderRoutes)
+    .use(purchaseRequisitionRoutes)
+    .use(quarantineRoutes)
     .use(goodsReceiptRoutes)
     .use(adjustmentRoutes)
     .use(adjustmentV1Routes)

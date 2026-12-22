@@ -232,6 +232,9 @@ export const products = pgTable(
     categoryId: uuid('category_id'),
     unitId: uuid('unit_id').notNull(),
     unitCost: numeric('unit_cost', { precision: 18, scale: 3 }).notNull().default('0'),
+    imageUrl: text('image_url'),
+    variantAttributes: jsonb('variant_attributes').$type<Record<string, string>>(),
+    binLocation: varchar('bin_location', { length: 100 }),
     status: varchar('status', { length: 20 }).$type<ProductStatus>().notNull().default('active'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -807,4 +810,165 @@ export const idempotencyKeys = pgTable(
     index('idempotency_keys_expires_at_idx').on(t.expiresAt),
     check('idempotency_keys_expiry_after_creation_ck', sql`${t.expiresAt} > ${t.createdAt}`),
   ]
+);
+
+/* ------------------------------------------------------------------ */
+/* I. V1.1 Zero-Budget Enhancements (PR, Quarantine, Reservations, Cycle Schedules) */
+/* ------------------------------------------------------------------ */
+
+export const purchaseRequisitions = pgTable(
+  'purchase_requisitions',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    documentNo: varchar('document_no', { length: 50 }).notNull(),
+    status: varchar('status', { length: 30 }).notNull().default('draft'),
+    reason: text('reason').notNull(),
+    neededByDate: timestamp('needed_by_date', { withTimezone: true }),
+    createdBy: uuid('created_by').notNull(),
+    approvedBy: uuid('approved_by'),
+    convertedPoId: uuid('converted_po_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('purchase_requisitions_org_docno_uq').on(t.organizationId, t.documentNo),
+    unique('purchase_requisitions_org_id_uq').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'purchase_requisitions_org_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      name: 'purchase_requisitions_wh_org_fk',
+      columns: [t.organizationId, t.warehouseId],
+      foreignColumns: [warehouses.organizationId, warehouses.id],
+    }),
+  ],
+);
+
+export const purchaseRequisitionItems = pgTable(
+  'purchase_requisition_items',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    requisitionId: uuid('requisition_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+    estimatedUnitCost: numeric('estimated_unit_cost', { precision: 18, scale: 4 }).notNull().default('0'),
+  },
+  (t) => [
+    foreignKey({
+      name: 'pr_items_req_org_fk',
+      columns: [t.organizationId, t.requisitionId],
+      foreignColumns: [purchaseRequisitions.organizationId, purchaseRequisitions.id],
+    }),
+    foreignKey({
+      name: 'pr_items_product_org_fk',
+      columns: [t.organizationId, t.productId],
+      foreignColumns: [products.organizationId, products.id],
+    }),
+  ],
+);
+
+export const quarantineRecords = pgTable(
+  'quarantine_records',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    goodsReceiptId: uuid('goods_receipt_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+    status: varchar('status', { length: 20 }).notNull().default('open'),
+    notes: text('notes'),
+    resolvedBy: uuid('resolved_by'),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'quarantine_org_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      name: 'quarantine_grn_org_fk',
+      columns: [t.organizationId, t.goodsReceiptId],
+      foreignColumns: [goodsReceipts.organizationId, goodsReceipts.id],
+    }),
+    foreignKey({
+      name: 'quarantine_wh_org_fk',
+      columns: [t.organizationId, t.warehouseId],
+      foreignColumns: [warehouses.organizationId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'quarantine_product_org_fk',
+      columns: [t.organizationId, t.productId],
+      foreignColumns: [products.organizationId, products.id],
+    }),
+  ],
+);
+
+export const stockReservations = pgTable(
+  'stock_reservations',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+    referenceType: varchar('reference_type', { length: 30 }).notNull().default('manual'),
+    referenceId: uuid('reference_id'),
+    notes: text('notes'),
+    status: varchar('status', { length: 20 }).notNull().default('active'),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    releasedAt: timestamp('released_at', { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: 'reservations_org_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      name: 'reservations_wh_org_fk',
+      columns: [t.organizationId, t.warehouseId],
+      foreignColumns: [warehouses.organizationId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'reservations_product_org_fk',
+      columns: [t.organizationId, t.productId],
+      foreignColumns: [products.organizationId, products.id],
+    }),
+  ],
+);
+
+export const cycleCountSchedules = pgTable(
+  'cycle_count_schedules',
+  {
+    id: id(),
+    organizationId: uuid('organization_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    name: varchar('name', { length: 200 }).notNull(),
+    frequencyDays: integer('frequency_days').notNull(),
+    nextDueDate: timestamp('next_due_date', { withTimezone: true }).notNull(),
+    lastRunAt: timestamp('last_run_at', { withTimezone: true }),
+    isActive: boolean('is_active').notNull().default(true),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'cycle_schedules_org_fk',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      name: 'cycle_schedules_wh_org_fk',
+      columns: [t.organizationId, t.warehouseId],
+      foreignColumns: [warehouses.organizationId, warehouses.id],
+    }),
+  ],
 );

@@ -96,6 +96,9 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
         categoryId: t.Optional(uuid),
         unitId: uuid,
         unitCost: t.Optional(t.String({ pattern: '^\\d{1,15}(\\.\\d{1,3})?$' })),
+        imageUrl: t.Optional(t.String({ maxLength: 500 })),
+        variantAttributes: t.Optional(t.Record(t.String({ maxLength: 50 }), t.String({ maxLength: 100 }))),
+        binLocation: t.Optional(t.String({ maxLength: 100 })),
       }),
     },
   )
@@ -137,6 +140,9 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
         name: t.Optional(t.String({ minLength: 1, maxLength: 255 })),
         categoryId: t.Optional(uuid),
         unitCost: t.Optional(t.String({ pattern: '^\\d{1,15}(\\.\\d{1,3})?$' })),
+        imageUrl: t.Optional(t.Union([t.String({ maxLength: 500 }), t.Null()])),
+        variantAttributes: t.Optional(t.Union([t.Record(t.String({ maxLength: 50 }), t.String({ maxLength: 100 })), t.Null()])),
+        binLocation: t.Optional(t.Union([t.String({ maxLength: 100 }), t.Null()])),
       }),
     },
   )

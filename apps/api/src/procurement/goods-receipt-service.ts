@@ -269,6 +269,17 @@ export async function postGoodsReceipt(
           createdBy: userId,
         });
       }
+      if (dmgMilli > 0n) {
+        await tx.insert(schema.quarantineRecords).values({
+          organizationId: orgId,
+          goodsReceiptId: grn.id,
+          warehouseId: grn.warehouseId,
+          productId: poi.productId,
+          quantity: milliUnitsToDecimal(dmgMilli),
+          status: 'open',
+          notes: `Damaged on GRN ${grn.documentNo}`,
+        });
+      }
     }
     await postStockMovements(stockPostings, tx);
 

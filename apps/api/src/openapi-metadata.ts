@@ -17,9 +17,9 @@ export const ORDERED_TAGS = [
   { name: 'Users & Memberships', description: 'Pending user approvals, member invitations, account unlock, role and branch access management.' },
   { name: 'Catalog', description: 'Products, categories, units of measure, warehouses, and branches.' },
   { name: 'Suppliers', description: 'Supplier master data and activation lifecycle.' },
-  { name: 'Purchase Orders', description: 'Purchase order creation, draft editing, and submit/approve/reject/cancel workflow.' },
-  { name: 'Goods Receipts', description: 'Receiving stock against approved purchase orders (GRN).' },
-  { name: 'Inventory', description: 'Branch-scoped inventory balances and stock movement ledger.' },
+  { name: 'Purchase Orders', description: 'Purchase order & requisition (PR) creation, approval workflow, and draft editing.' },
+  { name: 'Goods Receipts', description: 'Receiving stock against approved POs (GRN) and damaged-goods quarantine claims.' },
+  { name: 'Inventory', description: 'Branch-scoped inventory balances, stock movements, and stock reservations.' },
   { name: 'Stock Adjustments', description: 'Manual inventory adjustments with submit/approve/reject/post workflow and Separation of Duties.' },
   { name: 'Stock Transfers', description: 'Inter-warehouse transfer lifecycle (draft -> submitted -> approved -> dispatched -> received).' },
   { name: 'Stock Counts', description: 'Physical stocktaking, variance calculation, and reconciliation.' },
@@ -114,17 +114,29 @@ const OPERATION_CATALOG: Record<string, OperationMeta> = {
   'POST /api/v1/purchase-orders/{id}/approve': { tag: 'Purchase Orders', summary: 'Approve submitted PO', description: 'Required permission: `purchase.approve` + `X-CSRF-Token`. Enforces SoD (creator cannot approve). Supports `Idempotency-Key`.', errorCodes: ['401', '403', '404', '409', '422'] },
   'POST /api/v1/purchase-orders/{id}/reject': { tag: 'Purchase Orders', summary: 'Reject submitted PO with reason', description: 'Required permission: `purchase.approve` + `X-CSRF-Token`. Supports `Idempotency-Key`.', errorCodes: ['401', '403', '404', '409', '422'] },
   'POST /api/v1/purchase-orders/{id}/cancel': { tag: 'Purchase Orders', summary: 'Cancel draft or approved PO', description: 'Required permission: `purchase.update` + `X-CSRF-Token`. Blocked if already received. Supports `Idempotency-Key`.', errorCodes: ['401', '403', '404', '409', '422'] },
+  'GET /api/v1/purchase-requisitions': { tag: 'Purchase Orders', summary: 'List purchase requisitions (PR)', description: 'Required permission: `purchase.read` (branch-scoped).', errorCodes: ['401', '403'] },
+  'POST /api/v1/purchase-requisitions': { tag: 'Purchase Orders', summary: 'Create draft purchase requisition', description: 'Required permission: `purchase.create` + `X-CSRF-Token`.', errorCodes: ['401', '403', '422'] },
+  'GET /api/v1/purchase-requisitions/{id}': { tag: 'Purchase Orders', summary: 'Get purchase requisition details', description: 'Required permission: `purchase.read` (branch-scoped).', errorCodes: ['401', '403', '404'] },
+  'POST /api/v1/purchase-requisitions/{id}/submit': { tag: 'Purchase Orders', summary: 'Submit draft PR for approval', description: 'Required permission: `purchase.create` (creator only) + `X-CSRF-Token`.', errorCodes: ['401', '403', '404', '409'] },
+  'POST /api/v1/purchase-requisitions/{id}/approve': { tag: 'Purchase Orders', summary: 'Approve submitted PR', description: 'Required permission: `purchase.approve` + `X-CSRF-Token`. Enforces SoD.', errorCodes: ['401', '403', '404', '409'] },
+  'POST /api/v1/purchase-requisitions/{id}/reject': { tag: 'Purchase Orders', summary: 'Reject submitted PR', description: 'Required permission: `purchase.approve` + `X-CSRF-Token`.', errorCodes: ['401', '403', '404', '409'] },
+  'POST /api/v1/purchase-requisitions/{id}/convert-to-po': { tag: 'Purchase Orders', summary: 'Convert approved PR into Draft PO', description: 'Required permission: `purchase.create` + `X-CSRF-Token`.', errorCodes: ['401', '403', '404', '409', '422'] },
 
-  // Goods Receipts
+  // Goods Receipts & Quarantine
   'GET /api/v1/goods-receipts': { tag: 'Goods Receipts', summary: 'List goods receipts (GRN)', description: 'Required permission: `receiving.read` (branch-scoped).', errorCodes: ['401', '403'] },
   'POST /api/v1/goods-receipts': { tag: 'Goods Receipts', summary: 'Record goods receipt against approved PO', description: 'Required permission: `receiving.create` + `X-CSRF-Token`. Supports multi-line items and damaged quantities.', errorCodes: ['401', '403', '404', '409', '422'] },
   'GET /api/v1/goods-receipts/{id}': { tag: 'Goods Receipts', summary: 'Get goods receipt details', description: 'Required permission: `receiving.read` (branch-scoped).', errorCodes: ['401', '403', '404'] },
-  'POST /api/v1/goods-receipts/{id}/post': { tag: 'Goods Receipts', summary: 'Post goods receipt to stock ledger', description: 'Required permission: `receiving.post` + `X-CSRF-Token`. Enforces over-receipt limit. Supports `Idempotency-Key`.', errorCodes: ['401', '403', '404', '409', '422'] },
+  'POST /api/v1/goods-receipts/{id}/post': { tag: 'Goods Receipts', summary: 'Post goods receipt to stock ledger', description: 'Required permission: `receiving.post` + `X-CSRF-Token`. Enforces over-receipt limit and logs damaged items to quarantine. Supports `Idempotency-Key`.', errorCodes: ['401', '403', '404', '409', '422'] },
   'POST /api/v1/goods-receipts/{id}/cancel': { tag: 'Goods Receipts', summary: 'Cancel recorded goods receipt', description: 'Required permission: `receiving.create` + `X-CSRF-Token`.', errorCodes: ['401', '403', '404', '409'] },
+  'GET /api/v1/quarantine': { tag: 'Goods Receipts', summary: 'List damaged-goods quarantine records', description: 'Required permission: `receiving.read` (branch-scoped).', errorCodes: ['401', '403'] },
+  'POST /api/v1/quarantine/{id}/resolve': { tag: 'Goods Receipts', summary: 'Resolve quarantine record (claim, return, write-off)', description: 'Required permission: `receiving.post` + `X-CSRF-Token`.', errorCodes: ['401', '403', '404', '409'] },
 
   // Inventory
   'GET /api/v1/inventory/balances': { tag: 'Inventory', summary: 'List branch-scoped inventory balances', description: 'Required permission: `inventory.read` (branch-scoped).', errorCodes: ['401', '403'] },
   'GET /api/v1/inventory/movements': { tag: 'Inventory', summary: 'List branch-scoped stock movements', description: 'Required permission: `inventory.read` (branch-scoped).', errorCodes: ['400', '401', '403'] },
+  'GET /api/v1/inventory/reservations': { tag: 'Inventory', summary: 'List stock reservations', description: 'Required permission: `inventory.read` (branch-scoped).', errorCodes: ['401', '403'] },
+  'POST /api/v1/inventory/reservations': { tag: 'Inventory', summary: 'Reserve available unreserved stock', description: 'Required permission: `inventory.adjust.create` + `X-CSRF-Token`.', errorCodes: ['401', '403', '409', '422'] },
+  'POST /api/v1/inventory/reservations/{id}/release': { tag: 'Inventory', summary: 'Release active stock reservation', description: 'Required permission: `inventory.adjust.create` + `X-CSRF-Token`.', errorCodes: ['401', '403', '404', '409'] },
 
   // Stock Adjustments (Canonical)
   'POST /api/v1/adjustments': { tag: 'Stock Adjustments', summary: 'Create draft stock adjustment', description: 'Required permission: `inventory.adjust.create` + `X-CSRF-Token`. Accepts 1–100 items.', errorCodes: ['401', '403', '404', '409', '422'] },
@@ -149,6 +161,9 @@ const OPERATION_CATALOG: Record<string, OperationMeta> = {
 
   // Stock Counts
   'GET /api/v1/stock-counts': { tag: 'Stock Counts', summary: 'List stock counts', description: 'Required permission: `count.read` (branch-scoped).', errorCodes: ['401', '403'] },
+  'GET /api/v1/stock-counts/schedules': { tag: 'Stock Counts', summary: 'List cycle count schedules', description: 'Required permission: `count.read` (branch-scoped).', errorCodes: ['401', '403'] },
+  'POST /api/v1/stock-counts/schedules': { tag: 'Stock Counts', summary: 'Create cycle count schedule', description: 'Required permission: `count.create` + `X-CSRF-Token`.', errorCodes: ['401', '403', '422'] },
+  'POST /api/v1/stock-counts/schedules/{id}/run': { tag: 'Stock Counts', summary: 'Run scheduled cycle count now', description: 'Required permission: `count.create` + `X-CSRF-Token`.', errorCodes: ['401', '403', '404'] },
   'POST /api/v1/stock-counts': { tag: 'Stock Counts', summary: 'Create draft stock count', description: 'Required permission: `count.create` + `X-CSRF-Token`.', errorCodes: ['401', '403', '404', '409', '422'] },
   'GET /api/v1/stock-counts/{id}': { tag: 'Stock Counts', summary: 'Get stock count details', description: 'Required permission: `count.read` (branch-scoped).', errorCodes: ['401', '403', '404'] },
   'POST /api/v1/stock-counts/{id}/items': { tag: 'Stock Counts', summary: 'Record counted quantities', description: 'Required permission: `count.update` + `X-CSRF-Token`.', errorCodes: ['401', '403', '404', '409', '422'] },

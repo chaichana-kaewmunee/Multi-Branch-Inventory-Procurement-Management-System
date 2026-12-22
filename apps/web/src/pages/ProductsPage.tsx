@@ -12,6 +12,9 @@ interface ProductRow {
   categoryId: string | null;
   unitId: string;
   unitCost: string;
+  imageUrl?: string | null;
+  variantAttributes?: Record<string, string> | null;
+  binLocation?: string | null;
   status: string;
   createdAt: string;
 }
@@ -44,6 +47,9 @@ export function ProductsPage() {
   const [categoryId, setCategoryId] = useState('');
   const [unitId, setUnitId] = useState('');
   const [unitCost, setUnitCost] = useState('0');
+  const [imageUrl, setImageUrl] = useState('');
+  const [binLocation, setBinLocation] = useState('');
+  const [variantText, setVariantText] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   const [catDrawerOpen, setCatDrawerOpen] = useState(false);
@@ -76,8 +82,25 @@ export function ProductsPage() {
     queryFn: () => apiRequest<CategoryRow[]>('/api/v1/categories'),
   });
 
+  function parseVariantText(text: string): Record<string, string> | undefined {
+    const entries = text
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((pair) => {
+        const idx = pair.indexOf(':');
+        if (idx === -1) return null;
+        const k = pair.slice(0, idx).trim();
+        const v = pair.slice(idx + 1).trim();
+        return k && v ? ([k, v] as const) : null;
+      })
+      .filter((x): x is readonly [string, string] => x !== null);
+    return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+  }
+
   const save = useMutation({
     mutationFn: () => {
+      const variantAttributes = parseVariantText(variantText);
       if (editingId) {
         return apiRequest(`/api/v1/products/${editingId}`, {
           method: 'PATCH',
@@ -85,6 +108,9 @@ export function ProductsPage() {
             name: name.trim(),
             categoryId: categoryId || undefined,
             unitCost,
+            imageUrl: imageUrl.trim() || null,
+            binLocation: binLocation.trim() || null,
+            variantAttributes: variantAttributes ?? null,
           }),
         });
       }
@@ -96,6 +122,9 @@ export function ProductsPage() {
           categoryId: categoryId || undefined,
           unitId: unitId || units.data?.[0]?.id,
           unitCost,
+          imageUrl: imageUrl.trim() || undefined,
+          binLocation: binLocation.trim() || undefined,
+          variantAttributes,
         }),
       });
     },
@@ -180,6 +209,9 @@ export function ProductsPage() {
     setCategoryId('');
     setUnitId(units.data?.[0]?.id ?? '');
     setUnitCost('0');
+    setImageUrl('');
+    setBinLocation('');
+    setVariantText('');
     setFormError(null);
     setDrawerOpen(true);
   }
@@ -191,6 +223,15 @@ export function ProductsPage() {
     setCategoryId(p.categoryId ?? '');
     setUnitId(p.unitId);
     setUnitCost(p.unitCost);
+    setImageUrl(p.imageUrl ?? '');
+    setBinLocation(p.binLocation ?? '');
+    setVariantText(
+      p.variantAttributes
+        ? Object.entries(p.variantAttributes)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(', ')
+        : '',
+    );
     setFormError(null);
     setDrawerOpen(true);
   }
@@ -305,7 +346,31 @@ export function ProductsPage() {
             {
               key: 'name',
               header: t('product'),
-              render: (p) => <span className="font-medium text-[var(--ink-primary)]">{p.name}</span>,
+              render: (p) => (
+                <div className="flex items-center gap-2">
+                  {p.imageUrl && (
+                    <img
+                      src={p.imageUrl}
+                      alt={p.name}
+                      className="h-7 w-7 rounded object-cover border border-[var(--border-hairline)]"
+                    />
+                  )}
+                  <div>
+                    <div className="font-medium text-[var(--ink-primary)]">{p.name}</div>
+                    {(p.binLocation || (p.variantAttributes && Object.keys(p.variantAttributes).length > 0)) && (
+                      <div className="text-[11px] text-[var(--ink-muted)]">
+                        {p.binLocation ? `Bin: ${p.binLocation}` : ''}
+                        {p.binLocation && p.variantAttributes ? ' · ' : ''}
+                        {p.variantAttributes
+                          ? Object.entries(p.variantAttributes)
+                              .map(([k, v]) => `${k}:${v}`)
+                              .join(', ')
+                          : ''}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ),
             },
             {
               key: 'unitCost',
@@ -489,6 +554,25 @@ export function ProductsPage() {
             label={t('unitCost')}
             value={unitCost}
             onChange={(e) => setUnitCost(e.target.value)}
+          />
+          <Input
+            label="Bin / Shelf Location"
+            value={binLocation}
+            onChange={(e) => setBinLocation(e.target.value)}
+            placeholder="A-01-03"
+          />
+          <Input
+            label="Variant Attributes (key:value, comma-separated)"
+            value={variantText}
+            onChange={(e) => setVariantText(e.target.value)}
+            placeholder="color: Black, size: L"
+          />
+          <Input
+            type="url"
+            label="Image URL"
+            value={imageUrl}
+            onChange={(e) => setImageUrl(e.target.value)}
+            placeholder="https://example.com/product.jpg"
           />
           {formError && (
             <div
