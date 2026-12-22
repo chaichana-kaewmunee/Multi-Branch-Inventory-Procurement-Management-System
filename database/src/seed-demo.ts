@@ -119,10 +119,43 @@ async function main() {
   }
 
   const sampleProducts = [
-    { sku: 'DEMO-001', name: 'Wireless Barcode Scanner', qty: '25.000', cost: '1250.000' },
-    { sku: 'DEMO-002', name: 'Thermal Label Printer', qty: '4.000', cost: '4800.000' },
-    { sku: 'DEMO-003', name: 'Shipping Box (Medium)', qty: '120.000', cost: '18.500' },
+    {
+      sku: 'DEMO-001',
+      name: 'Wireless Barcode Scanner',
+      qty: '25.000',
+      cost: '1250.000',
+      binLocation: 'A-01-01',
+      variantAttributes: { color: 'Matte Black', connectivity: '2.4GHz + BT' },
+    },
+    {
+      sku: 'DEMO-002',
+      name: 'Thermal Label Printer',
+      qty: '4.000',
+      cost: '4800.000',
+      binLocation: 'A-02-03',
+      variantAttributes: { width: '4x6 in', interface: 'USB + LAN' },
+    },
+    {
+      sku: 'DEMO-003',
+      name: 'Shipping Box (Medium)',
+      qty: '120.000',
+      cost: '18.500',
+      binLocation: 'B-04-02',
+      variantAttributes: { size: '30x20x15 cm', ply: '3-layer' },
+    },
   ];
+
+  let [demoCategory] = await db
+    .select()
+    .from(schema.productCategories)
+    .where(and(eq(schema.productCategories.organizationId, orgId), eq(schema.productCategories.name, 'Warehouse Hardware')))
+    .limit(1);
+  if (!demoCategory) {
+    [demoCategory] = await db
+      .insert(schema.productCategories)
+      .values({ organizationId: orgId, name: 'Warehouse Hardware' })
+      .returning();
+  }
 
   for (const p of sampleProducts) {
     let [prod] = await db
@@ -133,7 +166,16 @@ async function main() {
     if (!prod) {
       [prod] = await db
         .insert(schema.products)
-        .values({ organizationId: orgId, sku: p.sku, name: p.name, unitId: unit!.id, unitCost: p.cost })
+        .values({
+          organizationId: orgId,
+          sku: p.sku,
+          name: p.name,
+          categoryId: demoCategory!.id,
+          unitId: unit!.id,
+          unitCost: p.cost,
+          binLocation: p.binLocation,
+          variantAttributes: p.variantAttributes,
+        })
         .returning();
 
       await db.insert(schema.stockBalances).values({
@@ -279,6 +321,103 @@ async function main() {
         quantity: '15.000',
         receivedQuantity: '0.000',
         unitCost: '1450.00',
+      });
+    }
+
+    // 6. V1.1 Sample Data: Purchase Requisition, Quarantine, Reservation, Cycle Count Schedule
+    const [existingPr] = await db
+      .select()
+      .from(schema.purchaseRequisitions)
+      .where(and(eq(schema.purchaseRequisitions.organizationId, orgId), eq(schema.purchaseRequisitions.documentNo, 'PR-2026-00001')))
+      .limit(1);
+    if (!existingPr) {
+      const [pr] = await db
+        .insert(schema.purchaseRequisitions)
+        .values({
+          organizationId: orgId,
+          warehouseId: wh!.id,
+          documentNo: 'PR-2026-00001',
+          status: 'approved',
+          reason: 'Restock barcode scanners for Q1',
+          neededByDate: new Date('2026-12-30'),
+          createdBy: ownerUserId,
+          approvedBy: ownerUserId,
+        })
+        .returning();
+      await db.insert(schema.purchaseRequisitionItems).values({
+        organizationId: orgId,
+        requisitionId: pr!.id,
+        productId: firstProd.id,
+        quantity: '10.000',
+        estimatedUnitCost: '1250.0000',
+      });
+    }
+
+    const [grnForQ] = await db
+      .select()
+      .from(schema.goodsReceipts)
+      .where(and(eq(schema.goodsReceipts.organizationId, orgId), eq(schema.goodsReceipts.documentNo, 'GRN-2026-000001')))
+      .limit(1);
+    if (grnForQ) {
+      const [existingQ] = await db
+        .select()
+        .from(schema.quarantineRecords)
+        .where(and(eq(schema.quarantineRecords.organizationId, orgId), eq(schema.quarantineRecords.goodsReceiptId, grnForQ.id)))
+        .limit(1);
+      if (!existingQ) {
+        await db.insert(schema.quarantineRecords).values({
+          organizationId: orgId,
+          goodsReceiptId: grnForQ.id,
+          warehouseId: wh!.id,
+          productId: firstProd.id,
+          quantity: '2.000',
+          status: 'open',
+          notes: 'Damaged casing reported on receiving',
+        });
+      }
+    }
+
+    const [existingRes] = await db
+      .select()
+      .from(schema.stockReservations)
+      .where(and(eq(schema.stockReservations.organizationId, orgId), eq(schema.stockReservations.productId, firstProd.id)))
+      .limit(1);
+    if (!existingRes) {
+      await db.insert(schema.stockReservations).values({
+        organizationId: orgId,
+        warehouseId: wh!.id,
+        productId: firstProd.id,
+        quantity: '3.000',
+        referenceType: 'order',
+        notes: 'Reserved for Branch Transfer #1',
+        status: 'active',
+        createdBy: ownerUserId,
+      });
+      await db
+        .update(schema.stockBalances)
+        .set({ reservedQuantity: '3.000' })
+        .where(
+          and(
+            eq(schema.stockBalances.organizationId, orgId),
+            eq(schema.stockBalances.warehouseId, wh!.id),
+            eq(schema.stockBalances.productId, firstProd.id),
+          ),
+        );
+    }
+
+    const [existingSched] = await db
+      .select()
+      .from(schema.cycleCountSchedules)
+      .where(and(eq(schema.cycleCountSchedules.organizationId, orgId), eq(schema.cycleCountSchedules.name, 'Monthly Hardware Count')))
+      .limit(1);
+    if (!existingSched) {
+      await db.insert(schema.cycleCountSchedules).values({
+        organizationId: orgId,
+        warehouseId: wh!.id,
+        name: 'Monthly Hardware Count',
+        frequencyDays: 30,
+        nextDueDate: new Date(),
+        createdBy: ownerUserId,
       });
     }
   }

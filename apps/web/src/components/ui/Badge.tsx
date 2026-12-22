@@ -25,6 +25,9 @@ export function statusToBadgeVariant(status: string): BadgeVariant {
     case 'fully_received':
     case 'reconciled':
     case 'closed':
+    case 'converted_to_po':
+    case 'claimed':
+    case 'returned':
       return 'success';
     case 'submitted':
     case 'counting':
@@ -33,10 +36,12 @@ export function statusToBadgeVariant(status: string): BadgeVariant {
       return 'info';
     case 'partially_received':
     case 'low':
+    case 'open':
       return 'warning';
     case 'cancelled':
     case 'rejected':
     case 'suspended':
+    case 'written_off':
       return 'danger';
     default:
       return 'neutral';
