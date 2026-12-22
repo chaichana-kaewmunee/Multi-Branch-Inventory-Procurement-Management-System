@@ -15,6 +15,12 @@ import { reportRoutes } from './routes/reports.js';
 import { auditRoutes } from './routes/audit.js';
 import { userApprovalRoutes } from './routes/users.js';
 import { AuthError } from './auth/service.js';
+import {
+  API_QUICK_START_DESCRIPTION,
+  enrichOpenApiSpec,
+  ORDERED_TAGS,
+  SWAGGER_UI_CUSTOM_CSS,
+} from './openapi-metadata.js';
 
 const API_VERSION = process.env.npm_package_version ?? '1.0.0';
 const SAFE_REQUEST_ID = /^[a-zA-Z0-9._-]{8,64}$/;
@@ -98,77 +104,118 @@ export function createApp(options: CreateAppOptions = {}) {
     )
     .use(observability())
     .use(securityHeaders(isProd, swaggerEnabled))
+    .mapResponse({ as: 'global' }, async ({ request, responseValue }) => {
+      if (!swaggerEnabled) return undefined;
+      const pathname = new URL(request.url).pathname;
+      if (pathname === '/api/docs/json') {
+        if (responseValue instanceof Response) {
+          const spec = (await responseValue.json()) as Record<string, unknown>;
+          return new Response(JSON.stringify(enrichOpenApiSpec(spec)), {
+            status: responseValue.status,
+            headers: responseValue.headers,
+          });
+        }
+        if (responseValue && typeof responseValue === 'object') {
+          return new Response(JSON.stringify(enrichOpenApiSpec(responseValue as Record<string, unknown>)), {
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+          });
+        }
+      }
+      return undefined;
+    })
     .use(
       swaggerEnabled
-        ? openapi({
-            path: '/api/docs',
-            specPath: '/api/docs/json',
-            provider: 'swagger-ui',
-            documentation: {
-              openapi: '3.1.0',
-              info: {
-                title: 'StockFlow API',
-                version: API_VERSION,
-                description:
-                  'Multi-Branch Inventory & Procurement Management System. ' +
-                  'Authentication uses an HttpOnly `sf_session` cookie (issued by `POST /api/v1/auth/login`), ' +
-                  'an `X-Active-Organization` UUID header for tenant context, and an `X-CSRF-Token` header on all mutating requests.',
-              },
-              tags: [
-                { name: 'Health', description: 'Liveness and database readiness probes' },
-                { name: 'Authentication', description: 'Registration, login, logout, session management' },
-                { name: 'Users & Memberships', description: 'User approvals, unlock, role and branch access management' },
-                { name: 'Catalog', description: 'Products, warehouses, units, and branches' },
-                { name: 'Suppliers', description: 'Supplier master data' },
-                { name: 'Purchase Orders', description: 'Purchase order creation and approval workflow' },
-                { name: 'Goods Receipts', description: 'Receiving against approved purchase orders' },
-                { name: 'Stock Adjustments', description: 'Manual inventory adjustments with Separation of Duties' },
-                { name: 'Stock Transfers', description: 'Inter-warehouse stock transfer lifecycle' },
-                { name: 'Stock Counts', description: 'Physical stocktaking and variance reconciliation' },
-                { name: 'Reports', description: 'Dashboard KPIs, valuation, movements, low stock, aging, and CSV export' },
-                { name: 'Audit & Notifications', description: 'Organization audit trail, ledger reconciliation, and notifications' },
-              ],
-              components: {
-                securitySchemes: {
-                  sessionCookie: {
-                    type: 'apiKey',
-                    in: 'cookie',
-                    name: 'sf_session',
-                    description: 'HttpOnly SameSite=Strict session cookie set by POST /api/v1/auth/login',
+        ? new Elysia()
+            .use(
+              openapi({
+                path: '/api/docs/_ui',
+                specPath: '/api/docs/json',
+                provider: 'swagger-ui',
+                documentation: {
+                  openapi: '3.1.0',
+                  info: {
+                    title: 'StockFlow API',
+                    version: API_VERSION,
+                    description: API_QUICK_START_DESCRIPTION,
                   },
-                  csrfHeader: {
-                    type: 'apiKey',
-                    in: 'header',
-                    name: 'X-CSRF-Token',
-                    description: 'CSRF token returned by login / GET /api/v1/auth/me; required on POST, PATCH, PUT, DELETE',
-                  },
-                  activeOrg: {
-                    type: 'apiKey',
-                    in: 'header',
-                    name: 'X-Active-Organization',
-                    description: 'Active organization UUID for multi-tenant scoping',
-                  },
-                },
-                schemas: {
-                  ErrorResponse: {
-                    type: 'object',
-                    required: ['success', 'error'],
-                    properties: {
-                      success: { type: 'boolean', enum: [false] },
-                      error: {
+                  tags: [...ORDERED_TAGS],
+                  components: {
+                    securitySchemes: {
+                      sessionCookie: {
+                        type: 'apiKey',
+                        in: 'cookie',
+                        name: 'sf_session',
+                        description: 'HttpOnly SameSite=Strict session cookie set by POST /api/v1/auth/login',
+                      },
+                      csrfHeader: {
+                        type: 'apiKey',
+                        in: 'header',
+                        name: 'X-CSRF-Token',
+                        description: 'CSRF token returned by login / GET /api/v1/auth/me; required on POST, PATCH, PUT, DELETE',
+                      },
+                      activeOrg: {
+                        type: 'apiKey',
+                        in: 'header',
+                        name: 'X-Active-Organization',
+                        description: 'Active organization UUID for multi-tenant scoping',
+                      },
+                    },
+                    schemas: {
+                      ErrorResponse: {
                         type: 'object',
-                        required: ['code', 'message'],
+                        required: ['success', 'error'],
                         properties: {
-                          code: { type: 'string' },
-                          message: { type: 'string' },
+                          success: { type: 'boolean', enum: [false] },
+                          error: {
+                            type: 'object',
+                            required: ['code', 'message'],
+                            properties: {
+                              code: { type: 'string' },
+                              message: { type: 'string' },
+                            },
+                          },
                         },
                       },
                     },
                   },
                 },
-              },
-            },
-          })
+              }),
+            )
+            .get(
+              '/api/docs',
+              () =>
+                new Response(
+                  `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>StockFlow API — Swagger UI</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+  ${SWAGGER_UI_CUSTOM_CSS}
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js" crossorigin></script>
+  <script>
+    window.onload = () => {
+      window.ui = SwaggerUIBundle({
+        dom_id: "#swagger-ui",
+        url: "/api/docs/json",
+        filter: true,
+        docExpansion: "none",
+        defaultModelsExpandDepth: -1,
+        persistAuthorization: true,
+        displayRequestDuration: true
+      });
+    };
+  </script>
+</body>
+</html>`,
+                  { headers: { 'content-type': 'text/html; charset=utf-8' } },
+                ),
+              { detail: { hide: true } },
+            )
         : new Elysia(),
     )
     .onError({ as: 'global' }, ({ code, error, set, request }) => {

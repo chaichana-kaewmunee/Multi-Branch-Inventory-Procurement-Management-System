@@ -17,6 +17,7 @@ describe('Swagger / OpenAPI documentation', () => {
     expect(res.headers.get('content-type') ?? '').toContain('text/html');
     const html = await res.text();
     expect(html.toLowerCase()).toContain('swagger');
+    expect(html).toContain('url: "/api/docs/json"');
   });
 
   it('serves valid OpenAPI 3.x JSON at GET /api/docs/json with metadata, security schemes, and all core route prefixes', async () => {
@@ -74,6 +75,19 @@ describe('Swagger / OpenAPI documentation', () => {
     const serialized = JSON.stringify(spec);
     expect(serialized).not.toContain(process.env.SESSION_SECRET!);
     expect(serialized).not.toContain('postgres://unit:unit');
+
+    // Every operation must belong to a real module tag (zero 'default' tags) and have a summary
+    for (const [p, ops] of Object.entries(spec.paths)) {
+      for (const [m, rawOp] of Object.entries(ops)) {
+        const op = rawOp as { tags?: string[]; summary?: string; deprecated?: boolean };
+        expect(op.tags && op.tags.length > 0, `${m.toUpperCase()} ${p} missing tags`).toBe(true);
+        expect(op.tags, `${m.toUpperCase()} ${p} must not use default tag`).not.toContain('default');
+        expect(op.summary && op.summary.length > 0, `${m.toUpperCase()} ${p} missing summary`).toBe(true);
+        if (p.startsWith('/inventory/')) {
+          expect(op.deprecated, `Legacy ${m.toUpperCase()} ${p} must be marked deprecated`).toBe(true);
+        }
+      }
+    }
   });
 
   it('disables /api/docs and /api/docs/json in production by default (404)', async () => {
