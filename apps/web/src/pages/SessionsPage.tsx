@@ -25,12 +25,14 @@ export function SessionsPage() {
   const revoke = useMutation({
     mutationFn: (id: string) => apiRequest(`/api/v1/auth/sessions/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
-      setRevokeId(null);
       pushToast(t('revoke'), 'success');
-      void qc.invalidateQueries({ queryKey: ['auth', 'sessions'] });
     },
     onError: (err) => {
       pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
+    },
+    onSettled: () => {
+      setRevokeId(null);
+      void qc.invalidateQueries({ queryKey: ['auth', 'sessions'] });
     },
   });
 
