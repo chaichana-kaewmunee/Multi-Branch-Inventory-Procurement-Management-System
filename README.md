@@ -139,3 +139,18 @@ licenses; consult their package metadata and notices.
 | SEC | [Security Regression Matrix](docs/security/SECURITY_REGRESSION_MATRIX.md) | 28/28 audit findings, fixes & evidence |
 | SEC | [Security Remediation Report](docs/security/SECURITY_REMEDIATION_REPORT.md) | remediation summary & verification audit |
 | OPS | [Operations & Recovery Drill](docs/OPERATIONS_RECOVERY_DRILL.md) | clean DB migration & backup/restore drill evidence |
+
+## API Documentation (Swagger / OpenAPI)
+
+Interactive OpenAPI 3.1.0 documentation is generated directly from Elysia route definitions via `@elysiajs/openapi`:
+
+- **Swagger UI (Local Dev):** `http://localhost:3000/api/docs`
+- **OpenAPI JSON Spec:** `http://localhost:3000/api/docs/json`
+
+### Authentication in Swagger UI
+1. Call `POST /api/v1/auth/login` with valid credentials — the API sets the `HttpOnly` `SameSite=Strict` `sf_session` cookie and returns a `csrfToken`.
+2. Pass `X-Active-Organization: <organization-uuid>` on tenant-scoped endpoints and `X-CSRF-Token: <csrfToken>` on mutating requests (`POST`, `PATCH`, `PUT`, `DELETE`).
+
+### Production Security
+- Swagger UI (`/api/docs` and `/api/docs/json`) is **disabled by default** when `NODE_ENV=production` (returns `404`).
+- To explicitly enable it in a controlled staging environment, set `ENABLE_SWAGGER=true`. Strict API CSP (`default-src 'none'`) remains enforced on all `/api/v1/*` routes.
