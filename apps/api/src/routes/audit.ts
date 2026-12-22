@@ -2,7 +2,7 @@ import { Elysia, t } from 'elysia';
 import { and, count, desc, eq, gte, lte, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { requireSession } from './auth.js';
-import { authorize, resolveAllowedWarehouseIds } from '../auth/rbac.js';
+import { authorize, hasOrgWideBranchCoverage, resolveAllowedWarehouseIds } from '../auth/rbac.js';
 import { StockReconciliationService } from '../inventory/reconciliation.js';
 
 function errorBody(code: string, message: string) {
@@ -40,10 +40,14 @@ export const auditRoutes = new Elysia({ prefix: '/api/v1' })
         set.status = g.status;
         return g.body;
       }
-      // Audit logs contain org-wide administrative and cross-branch events; require org-wide scope (F11)
-      if (!g.isOrgWide) {
+      // Audit logs contain org-wide administrative and cross-branch events; require full org branch coverage (F11)
+      const canReadOrgAudit = await hasOrgWideBranchCoverage(g.orgId, g.branchIds, g.isOrgWide);
+      if (!canReadOrgAudit) {
         set.status = 403;
-        return errorBody('FORBIDDEN', 'Org-wide access required to view organization audit logs');
+        return errorBody(
+          'FORBIDDEN',
+          'Org-wide access (owner role or access to all organization branches) required to view organization audit logs',
+        );
       }
       const db = getDb();
       const page = Math.max(1, query.page || 1);

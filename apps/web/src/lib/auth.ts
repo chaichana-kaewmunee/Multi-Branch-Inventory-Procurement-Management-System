@@ -4,6 +4,9 @@ export interface AuthOrg {
   id: string;
   name: string;
   slug: string;
+  permissions?: string[];
+  canReadAuditLogs?: boolean;
+  canReconcileAudit?: boolean;
 }
 
 export interface AuthUser {

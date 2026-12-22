@@ -12,7 +12,7 @@ import { Drawer } from './ui';
 
 interface NavGroup {
   groupKey: TranslationKey;
-  items: Array<{ to: string; key: TranslationKey; end?: boolean }>;
+  items: Array<{ to: string; key: TranslationKey; end?: boolean; permission?: string }>;
 }
 
 const NAV_GROUPS: NavGroup[] = [
@@ -23,33 +23,33 @@ const NAV_GROUPS: NavGroup[] = [
   {
     groupKey: 'groupMasterData',
     items: [
-      { to: '/products', key: 'navProducts' },
-      { to: '/warehouses', key: 'navWarehouses' },
-      { to: '/suppliers', key: 'navSuppliers' },
+      { to: '/products', key: 'navProducts', permission: 'product.read' },
+      { to: '/warehouses', key: 'navWarehouses', permission: 'warehouse.read' },
+      { to: '/suppliers', key: 'navSuppliers', permission: 'supplier.read' },
     ],
   },
   {
     groupKey: 'groupProcurement',
     items: [
-      { to: '/purchase-orders', key: 'navPurchaseOrders' },
-      { to: '/goods-receipts', key: 'navGoodsReceipts' },
+      { to: '/purchase-orders', key: 'navPurchaseOrders', permission: 'purchase.read' },
+      { to: '/goods-receipts', key: 'navGoodsReceipts', permission: 'receiving.read' },
     ],
   },
   {
     groupKey: 'groupWarehouseOps',
     items: [
-      { to: '/transfers', key: 'navTransfers' },
-      { to: '/stock-counts', key: 'navStockCounts' },
-      { to: '/adjustments', key: 'navAdjustments' },
+      { to: '/transfers', key: 'navTransfers', permission: 'transfer.read' },
+      { to: '/stock-counts', key: 'navStockCounts', permission: 'count.read' },
+      { to: '/adjustments', key: 'navAdjustments', permission: 'inventory.read' },
     ],
   },
   {
     groupKey: 'groupGovernance',
     items: [
-      { to: '/reports', key: 'navReports' },
-      { to: '/audit-logs', key: 'navAuditLogs' },
-      { to: '/settings/users', key: 'navUserApprovals' },
-      { to: '/settings/access', key: 'navRolesAccess' },
+      { to: '/reports', key: 'navReports', permission: 'report.read' },
+      { to: '/audit-logs', key: 'navAuditLogs', permission: 'audit.read' },
+      { to: '/settings/users', key: 'navUserApprovals', permission: 'member.manage' },
+      { to: '/settings/access', key: 'navRolesAccess', permission: 'member.read' },
       { to: '/settings/sessions', key: 'navSessions' },
     ],
   },
@@ -57,14 +57,24 @@ const NAV_GROUPS: NavGroup[] = [
 
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const t = useT();
+  const user = useAuthStore((s) => s.user);
+  const activeOrgId = useAuthStore((s) => s.activeOrganizationId);
+  const activeOrg = user?.organizations.find((o) => o.id === activeOrgId);
+  const permSet = activeOrg?.permissions ? new Set(activeOrg.permissions) : null;
+
   return (
     <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Main navigation">
-      {NAV_GROUPS.map((group) => (
+      {NAV_GROUPS.map((group) => {
+        const visibleItems = group.items.filter(
+          (item) => !item.permission || !permSet || permSet.has(item.permission),
+        );
+        if (visibleItems.length === 0) return null;
+        return (
         <div key={group.groupKey} className="space-y-1">
           <div className="px-2.5 text-[11px] font-semibold text-[var(--ink-subtle)]">
             {t(group.groupKey)}
           </div>
-          {group.items.map((item) => (
+          {visibleItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -82,7 +92,8 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
             </NavLink>
           ))}
         </div>
-      ))}
+        );
+      })}
     </nav>
   );
 }

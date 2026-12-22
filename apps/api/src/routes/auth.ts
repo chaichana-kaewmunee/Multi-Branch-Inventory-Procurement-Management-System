@@ -8,6 +8,7 @@ import { and, eq } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { AuthError, createSession, login, registerUser, resolveSession, revokeSession, listSessions } from '../auth/service.js';
 import type { SessionContext } from '../auth/service.js';
+import { hasOrgWideBranchCoverage, loadAccess } from '../auth/rbac.js';
 import { SESSION_COOKIE, clearSessionCookie, readCookie, resolveClientIp, sessionCookie } from '../auth/http.js';
 import { createRateLimiter } from '../auth/rate-limit.js';
 import { env } from '../env.js';
@@ -129,7 +130,7 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
       return { success: false, error: { code: auth.code, message: auth.message } };
     }
     const db = getDb();
-    const orgs = await db
+    const orgRows = await db
       .select({
         id: schema.organizations.id,
         name: schema.organizations.name,
@@ -144,6 +145,27 @@ export const authRoutes = new Elysia({ prefix: '/api/v1/auth' })
           eq(schema.organizations.status, 'active'),
         ),
       );
+
+    const orgs = await Promise.all(
+      orgRows.map(async (org) => {
+        const access = await loadAccess(auth.ctx.userId, org.id);
+        const permissions = access ? Array.from(access.permissions).sort() : [];
+        const hasAuditRead = Boolean(access?.permissions.has('audit.read'));
+        const canReadAuditLogs =
+          hasAuditRead && access
+            ? await hasOrgWideBranchCoverage(org.id, access.branchIds, access.isOrgWide)
+            : false;
+        const canReconcileAudit = Boolean(
+          hasAuditRead && access && (access.isOrgWide || access.branchIds.size > 0),
+        );
+        return {
+          ...org,
+          permissions,
+          canReadAuditLogs,
+          canReconcileAudit,
+        };
+      }),
+    );
 
     return {
       success: true,

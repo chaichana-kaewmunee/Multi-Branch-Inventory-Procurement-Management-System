@@ -6,6 +6,7 @@ import './index.css';
 import { AppShell } from './components/AppShell';
 import { LoadingState } from './components/AsyncState';
 import { ToastViewport } from './components/ui';
+import { ApiClientError } from './lib/api';
 import { hydrateAuth, useAuthStore } from './lib/auth';
 import { DashboardPage } from './pages/DashboardPage';
 import { AdjustmentsPage } from './pages/AdjustmentsPage';
@@ -27,7 +28,13 @@ import { WarehousesPage } from './pages/WarehousesPage';
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      retry: (failureCount, error) => {
+        if (error instanceof ApiClientError && (error.status === 401 || error.status === 403 || error.status === 404)) {
+          return false;
+        }
+        return failureCount < 1;
+      },
+      refetchOnWindowFocus: false,
       staleTime: 30_000,
     },
   },

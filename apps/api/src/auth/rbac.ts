@@ -198,3 +198,26 @@ export async function resolveAllowedWarehouseIds(
     .where(and(eq(schema.warehouses.organizationId, organizationId), inArray(schema.warehouses.branchId, Array.from(branchIds))));
   return new Set(rows.map((r) => r.id));
 }
+
+/**
+ * Checks whether an authenticated member holds full organization branch coverage:
+ * either explicit `isOrgWide` (system `owner` role), or non-empty branch assignments
+ * covering every branch in the organization (so org-wide views like `audit_logs` cannot
+ * leak events from out-of-scope branches). Fails closed (`false`) when a non-owner has
+ * zero branch assignments or when the organization has zero branches.
+ */
+export async function hasOrgWideBranchCoverage(
+  organizationId: string,
+  branchIds: ReadonlySet<string>,
+  isOrgWide = false,
+): Promise<boolean> {
+  if (isOrgWide) return true;
+  if (branchIds.size === 0) return false;
+  const db = getDb();
+  const orgBranches = await db
+    .select({ id: schema.branches.id })
+    .from(schema.branches)
+    .where(eq(schema.branches.organizationId, organizationId));
+  if (orgBranches.length === 0) return false;
+  return orgBranches.every((b) => branchIds.has(b.id));
+}

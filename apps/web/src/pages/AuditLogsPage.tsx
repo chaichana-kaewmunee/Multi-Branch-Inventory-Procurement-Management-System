@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Badge, Button, DataTable, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { useAuthStore } from '../lib/auth';
 import { downloadCsv } from '../lib/csv';
 import { useT } from '../lib/i18n';
 
@@ -23,16 +24,46 @@ export function AuditLogsPage() {
   const [exporting, setExporting] = useState(false);
   const pushToast = useToastStore((s) => s.push);
 
+  const user = useAuthStore((s) => s.user);
+  const activeOrgId = useAuthStore((s) => s.activeOrganizationId);
+  const activeOrg = user?.organizations.find((o) => o.id === activeOrgId);
+
+  // Server-derived capability flags from /api/v1/auth/me (fall back to API enforcement when undefined)
+  const hasAuditReadPerm = activeOrg?.permissions ? activeOrg.permissions.includes('audit.read') : true;
+  const serverAllowsAuditLogs = activeOrg?.canReadAuditLogs ?? hasAuditReadPerm;
+  const serverAllowsReconcile = activeOrg?.canReconcileAudit ?? hasAuditReadPerm;
+
   const params = new URLSearchParams({ page: String(page), limit: '25' });
   if (entityType) params.set('entityType', entityType);
   if (fromDate) params.set('from', new Date(fromDate).toISOString());
   if (toDate) params.set('to', new Date(`${toDate}T23:59:59.999Z`).toISOString());
 
   const logs = useQuery({
-    queryKey: ['audit-logs', page, entityType, fromDate, toDate],
+    queryKey: ['audit-logs', activeOrgId, page, entityType, fromDate, toDate],
     queryFn: () =>
       apiRequest<{ items: AuditLogRow[]; total: number }>(`/api/v1/audit-logs?${params.toString()}`),
+    enabled: Boolean(activeOrgId) && serverAllowsAuditLogs,
+    retry: false,
   });
+
+  const isForbidden =
+    !serverAllowsAuditLogs ||
+    (logs.isError && logs.error instanceof ApiClientError && logs.error.status === 403);
+
+  const forbiddenMessage = !hasAuditReadPerm
+    ? 'Permission denied: your role does not grant audit.read access in this organization.'
+    : !serverAllowsAuditLogs
+      ? 'Org-wide access (owner role or access to all organization branches) is required to view organization-wide audit logs. You can still reconcile ledger balances for your assigned branch scope.'
+      : logs.isError
+        ? logs.error.message
+        : null;
+
+  const canReconcile =
+    serverAllowsReconcile &&
+    !(logs.isError && logs.error instanceof ApiClientError && logs.error.message === 'Permission denied');
+
+  const canExportCsv =
+    !isForbidden && !logs.isLoading && !logs.isError && (logs.data?.items.length ?? 0) > 0;
 
   const reconcile = useMutation({
     mutationFn: () =>
@@ -64,8 +95,8 @@ export function AuditLogsPage() {
         ['createdAt', 'action', 'entityType', 'entityId', 'userId'],
         res.items.map((r) => [r.createdAt, r.action, r.entityType, r.entityId, r.userId]),
       );
-    } catch {
-      pushToast(t('errorGeneric'), 'danger');
+    } catch (err) {
+      pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
     } finally {
       setExporting(false);
     }
@@ -84,21 +115,30 @@ export function AuditLogsPage() {
           <Button
             size="sm"
             variant="secondary"
+            disabled={!canReconcile}
             loading={reconcile.isPending}
             onClick={() => reconcile.mutate()}
           >
             Reconcile Ledger
           </Button>
-          <Button size="sm" variant="secondary" loading={exporting} onClick={() => void exportCsv()}>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!canExportCsv}
+            loading={exporting}
+            onClick={() => void exportCsv()}
+          >
             Export CSV (max 200)
           </Button>
           <select
+            aria-label="Entity type"
+            disabled={isForbidden}
             value={entityType}
             onChange={(e) => {
               setEntityType(e.target.value);
               setPage(1);
             }}
-            className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+            className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)] disabled:opacity-60"
           >
             <option value="">{t('all')} — Entity</option>
             <option value="user">user</option>
@@ -110,26 +150,30 @@ export function AuditLogsPage() {
             <option value="goods_receipt">goods_receipt</option>
             <option value="stock_transfer">stock_transfer</option>
             <option value="stock_count">stock_count</option>
+            <option value="inventory_adjustment">inventory_adjustment</option>
+            <option value="membership">membership</option>
           </select>
           <input
             type="date"
             aria-label="From date"
+            disabled={isForbidden}
             value={fromDate}
             onChange={(e) => {
               setFromDate(e.target.value);
               setPage(1);
             }}
-            className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+            className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)] disabled:opacity-60"
           />
           <input
             type="date"
             aria-label="To date"
+            disabled={isForbidden}
             value={toDate}
             onChange={(e) => {
               setToDate(e.target.value);
               setPage(1);
             }}
-            className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+            className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)] disabled:opacity-60"
           />
         </div>
       </div>
@@ -138,8 +182,8 @@ export function AuditLogsPage() {
         rows={logs.data?.items ?? []}
         rowKey={(r) => r.id}
         loading={logs.isLoading}
-        error={logs.isError ? logs.error.message : null}
-        onRetry={() => void logs.refetch()}
+        error={isForbidden ? forbiddenMessage : logs.isError ? logs.error.message : null}
+        onRetry={isForbidden ? undefined : () => void logs.refetch()}
         pagination={{ page, limit: 25, total: logs.data?.total ?? 0, onPageChange: setPage }}
         columns={[
           {
