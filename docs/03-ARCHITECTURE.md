@@ -1,4 +1,4 @@
-﻿# STOCKFLOW — System Architecture
+# STOCKFLOW — System Architecture
 
 **Status:** v1.0.0 — Implemented (Baseline Spec)
 
@@ -41,7 +41,7 @@ are simpler and safer inside a single process and database.
                             │ SQL (transaction, FOR UPDATE)
                             ▼
                  ┌────────────────────┐
-                 │ PostgreSQL 17      │
+                 │ PostgreSQL 19      │
                  │ + audit_logs       │
                  └────────────────────┘
 ```
@@ -187,7 +187,7 @@ in V1.
 | Runtime        | Bun                          | Fast TS runtime, test runner   |
 | HTTP framework | Elysia                       | Typed, TypeBox validation, OpenAPI |
 | ORM            | Drizzle                      | SQL-oriented, explicit transactions, migrations |
-| Database       | PostgreSQL 17                | Transactions, constraints, RLS-ready |
+| Database       | PostgreSQL 19                | Transactions, constraints, RLS-ready |
 | Auth           | Session cookie               | Revocable, simple for web apps |
 | Client state   | TanStack Query + Zustand     | Server vs UI state split        |
 | Monorepo       | Bun workspaces + packages/contracts | Shared API types        |

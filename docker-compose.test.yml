@@ -2,7 +2,7 @@ name: stockflow-test-${STOCKFLOW_TEST_INSTANCE:?STOCKFLOW_TEST_INSTANCE must be 
 
 services:
   test-db:
-    image: postgres:17
+    image: postgres:19
     container_name: stockflow-test-db-${STOCKFLOW_TEST_INSTANCE:?STOCKFLOW_TEST_INSTANCE must be set}
     restart: "no"
     environment:
@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: ${STOCKFLOW_TEST_DB_PASSWORD:?STOCKFLOW_TEST_DB_PASSWORD must be set}
       POSTGRES_DB: stockflow_test
     volumes:
-      - test-data:/var/lib/postgresql/data
+      - test-data:/var/lib/postgresql
     labels:
       com.stockflow.test.instance: ${STOCKFLOW_TEST_INSTANCE:?STOCKFLOW_TEST_INSTANCE must be set}
       com.stockflow.test.confirmation: ${STOCKFLOW_TEST_DATABASE_CONFIRM:?STOCKFLOW_TEST_DATABASE_CONFIRM must be set}

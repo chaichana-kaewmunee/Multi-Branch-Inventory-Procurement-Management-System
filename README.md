@@ -47,7 +47,7 @@ flowchart LR
     Domain["Procurement · Receiving · Transfers · Adjustments · Counts · Reports"]
     Guard --> Domain
   end
-  Domain -->|Drizzle ORM + Row Locks| PG["PostgreSQL 17 (Append-Only Ledger & Immutable Audit Triggers)"]
+  Domain -->|Drizzle ORM + Row Locks| PG["PostgreSQL 19 (Append-Only Ledger & Immutable Audit Triggers)"]
 ```
 
 ## Tech Stack
@@ -56,7 +56,7 @@ flowchart LR
 | ---------- | ------------------------------------------------------------ |
 | Frontend   | React + TypeScript + Vite, TanStack Query, Zustand, Tailwind |
 | Backend    | Bun + Elysia + TypeScript                                    |
-| Database   | PostgreSQL 17 + Drizzle ORM                                  |
+| Database   | PostgreSQL 19 + Drizzle ORM                                  |
 | Testing    | Vitest (unit + integration) · Playwright E2E — see [Verification](docs/VERIFICATION.md) |
 | Infra & CI | Docker Compose (`db`, `api`, `web` Nginx), Caddy HTTPS, GitHub Actions |
 
@@ -94,7 +94,7 @@ bun run --cwd apps/api typecheck
 bun run --cwd apps/web typecheck
 bun run --cwd apps/web lint
 bun run test:unit           # current count and result: docs/VERIFICATION.md
-bun run test:integration    # requires PostgreSQL 17; current evidence: docs/VERIFICATION.md
+bun run test:integration    # requires PostgreSQL 19; current evidence: docs/VERIFICATION.md
 bun run --cwd apps/web build
 bunx playwright test --workers=1  # requires running stack; current evidence: docs/VERIFICATION.md
 bun audit                   # 0 Critical / 0 High

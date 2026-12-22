@@ -14,7 +14,7 @@ import { createRateLimiter } from '../auth/rate-limit.js';
 import { env } from '../env.js';
 
 const loginLimiter = createRateLimiter(env.nodeEnv === 'development' ? 100 : 10, 15 * 60 * 1000);
-const registerLimiter = createRateLimiter(5, 15 * 60 * 1000);
+const registerLimiter = createRateLimiter(env.nodeEnv === 'development' ? 100 : 5, 15 * 60 * 1000);
 
 function getPeerIp(request: Request, server: { requestIP?: (req: Request) => { address: string } | null } | null): string | null {
   try {

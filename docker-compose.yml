@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:17
+    image: postgres:19
     container_name: stockflow-db
     restart: unless-stopped
     environment:
@@ -11,7 +11,7 @@ services:
       # 15432 on host loopback only: native PostgreSQL instances already own 5432 and 5433
       - "127.0.0.1:15432:5432"
     volumes:
-      - stockflow-db-data:/var/lib/postgresql/data
+      - stockflow-db-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s

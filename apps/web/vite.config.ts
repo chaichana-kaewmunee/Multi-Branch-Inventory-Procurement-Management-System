@@ -17,7 +17,7 @@ export default defineConfig({
         target: 'http://localhost:3000',
         changeOrigin: true,
       },
-      '/inventory': {
+      '^/inventory/(adjustments|transfers)': {
         target: 'http://localhost:3000',
         changeOrigin: true,
       },

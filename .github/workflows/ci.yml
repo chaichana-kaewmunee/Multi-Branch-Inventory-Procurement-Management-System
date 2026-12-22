@@ -114,7 +114,7 @@ jobs:
     needs: verify
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: stockflow
           POSTGRES_PASSWORD: stockflow

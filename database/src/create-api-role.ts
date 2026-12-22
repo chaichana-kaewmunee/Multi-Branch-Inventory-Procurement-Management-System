@@ -56,6 +56,8 @@ async function main() {
       'stock_count_items', 'purchase_orders', 'purchase_order_items', 'goods_receipts',
       'stock_transfers', 'stock_transfer_items',
       'document_counters', 'notifications', 'idempotency_keys',
+      'purchase_requisitions', 'purchase_requisition_items', 'quarantine_records',
+      'stock_reservations', 'cycle_count_schedules',
     ];
     for (const table of crudTables) {
       await sql.unsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "${table}" TO ${ROLE}`);

@@ -1,7 +1,7 @@
-﻿# STOCKFLOW — Database Design & ERD
+# STOCKFLOW — Database Design & ERD
 
 **Status:** v1.0.0 — Implemented (Baseline Spec)
-**DBMS:** PostgreSQL 17 · **ORM:** Drizzle (migrations generated from schema)
+**DBMS:** PostgreSQL 19 · **ORM:** Drizzle (migrations generated from schema)
 
 ---
 
