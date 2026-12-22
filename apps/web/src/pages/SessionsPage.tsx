@@ -9,6 +9,13 @@ interface SessionRow {
   createdAt: string;
   lastSeenAt: string;
   expiresAt: string;
+  revokedAt?: string | null;
+}
+
+function getSessionStatus(s: SessionRow): 'active' | 'revoked' | 'expired' {
+  if (s.revokedAt) return 'revoked';
+  if (new Date(s.expiresAt).getTime() <= Date.now()) return 'expired';
+  return 'active';
 }
 
 export function SessionsPage() {
@@ -68,17 +75,27 @@ export function SessionsPage() {
           {
             key: 'status',
             header: t('status'),
-            render: () => <Badge variant="success">active</Badge>,
+            render: (r) => {
+              const st = getSessionStatus(r);
+              return (
+                <Badge variant={st === 'active' ? 'success' : st === 'revoked' ? 'danger' : 'neutral'}>
+                  {st}
+                </Badge>
+              );
+            },
           },
           {
             key: 'actions',
             header: t('actions'),
             align: 'right',
-            render: (r) => (
-              <Button variant="danger" size="sm" onClick={() => setRevokeId(r.id)}>
-                {t('revoke')}
-              </Button>
-            ),
+            render: (r) =>
+              getSessionStatus(r) === 'active' ? (
+                <Button variant="danger" size="sm" onClick={() => setRevokeId(r.id)}>
+                  {t('revoke')}
+                </Button>
+              ) : (
+                <span className="text-xs text-[var(--ink-subtle)]">—</span>
+              ),
           },
         ]}
       />

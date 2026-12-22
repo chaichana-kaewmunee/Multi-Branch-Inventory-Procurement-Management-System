@@ -464,7 +464,7 @@ export async function listSessions(userId: string) {
       revokedAt: schema.sessions.revokedAt,
     })
     .from(schema.sessions)
-    .where(eq(schema.sessions.userId, userId))
+    .where(and(eq(schema.sessions.userId, userId), isNull(schema.sessions.revokedAt)))
     .orderBy(schema.sessions.createdAt);
 }
 
