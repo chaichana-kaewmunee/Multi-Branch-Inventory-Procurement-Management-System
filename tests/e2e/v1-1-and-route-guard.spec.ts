@@ -40,12 +40,15 @@ test('route guard blocks unauthorized URLs and V1.1 PR + Stock Reservation flows
     if (res.status() >= 500) serverErrors.push(`${res.status()} ${res.url()}`);
   });
 
-  // 1. Staff logs in -> direct URL access to /reports & /settings/users shows 403 Access Denied
+  // 1. Staff logs in -> direct URL access to /reports & /settings/users redirects cleanly to / without Permission denied box
   await loginUi(page, seed.branchBStaff.email, seed.branchBStaff.password);
+  await expect(page.getByText(/Permission denied/i)).toHaveCount(0);
   await page.goto('/reports');
-  await expect(page.getByText('403 Access Denied')).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText(/Permission denied/i)).toHaveCount(0);
   await page.goto('/settings/users');
-  await expect(page.getByText('403 Access Denied')).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText(/Permission denied/i)).toHaveCount(0);
 
   // 2. Staff creates and submits a Purchase Requisition (PR)
   await page.goto('/purchase-orders');

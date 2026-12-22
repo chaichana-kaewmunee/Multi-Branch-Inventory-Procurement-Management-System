@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState } from '../components/AsyncState';
 import { Badge, DataTable } from '../components/ui';
 import { apiRequest } from '../lib/api';
+import { useAuthStore, useHasPermission } from '../lib/auth';
 import { useT } from '../lib/i18n';
 
 interface DashboardData {
@@ -27,16 +28,64 @@ interface LowStockRow {
 
 export function DashboardPage() {
   const t = useT();
+  const user = useAuthStore((s) => s.user);
+  const canReadReports = useHasPermission('report.read');
+  const canReadProducts = useHasPermission('product.read');
+  const canReadWarehouses = useHasPermission('warehouse.read');
+  const canReadInventory = useHasPermission('inventory.read');
+  const canReadPurchases = useHasPermission('purchase.read');
+  const canReadReceiving = useHasPermission('receiving.read');
+  const canReadTransfers = useHasPermission('transfer.read');
+  const canReadCounts = useHasPermission('count.read');
 
   const dash = useQuery({
     queryKey: ['reports', 'dashboard'],
     queryFn: () => apiRequest<DashboardData>('/api/v1/reports/dashboard'),
+    enabled: canReadReports,
   });
 
   const lowStock = useQuery({
     queryKey: ['reports', 'low-stock'],
     queryFn: () => apiRequest<{ items: LowStockRow[]; total: number }>('/api/v1/reports/low-stock?limit=10'),
+    enabled: canReadReports,
   });
+
+  if (!canReadReports) {
+    const shortcuts = [
+      { to: '/products', label: t('navProducts'), show: canReadProducts },
+      { to: '/warehouses', label: t('navWarehouses'), show: canReadWarehouses },
+      { to: '/inventory', label: t('navInventory'), show: canReadInventory },
+      { to: '/purchase-orders', label: t('navPurchaseOrders'), show: canReadPurchases },
+      { to: '/goods-receipts', label: t('navGoodsReceipts'), show: canReadReceiving },
+      { to: '/transfers', label: t('navTransfers'), show: canReadTransfers },
+      { to: '/stock-counts', label: t('navStockCounts'), show: canReadCounts },
+      { to: '/adjustments', label: t('navAdjustments'), show: canReadInventory },
+    ].filter((s) => s.show);
+
+    return (
+      <div className="space-y-6">
+        <div className="border-b border-[var(--border-hairline)] pb-4">
+          <h1 className="text-[var(--text-page-title)] font-semibold tracking-tight text-[var(--ink-primary)]">
+            {t('navDashboard')}
+          </h1>
+          <p className="mt-1 text-xs text-[var(--ink-muted)]">
+            {user?.displayName || user?.email}
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {shortcuts.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              className="sf-focus-ring block rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-sm font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-hover)]"
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   if (dash.isLoading) return <LoadingState />;
   if (dash.isError) return <ErrorState message={dash.error.message} onRetry={() => void dash.refetch()} />;

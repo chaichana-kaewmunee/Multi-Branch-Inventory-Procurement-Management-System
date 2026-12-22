@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../../lib/api';
+import { useHasPermission } from '../../lib/auth';
 import { useT } from '../../lib/i18n';
 
 interface NotificationRow {
@@ -15,10 +16,12 @@ export function NotificationBell() {
   const t = useT();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const canReadInventory = useHasPermission('inventory.read');
 
   const query = useQuery({
     queryKey: ['notifications'],
     queryFn: () => apiRequest<{ items: NotificationRow[] }>('/api/v1/notifications'),
+    enabled: canReadInventory,
   });
 
   const markRead = useMutation({

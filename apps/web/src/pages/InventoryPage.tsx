@@ -54,6 +54,7 @@ export function InventoryPage() {
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
   const canReserve = useHasPermission('inventory.adjust.create');
+  const canReadWarehouses = useHasPermission('warehouse.read');
   const [tab, setTab] = useState<'balances' | 'movements' | 'reservations'>('balances');
   const [warehouseId, setWarehouseId] = useState('');
   const [fromDate, setFromDate] = useState('');
@@ -70,6 +71,7 @@ export function InventoryPage() {
   const warehouses = useQuery({
     queryKey: ['warehouses'],
     queryFn: () => apiRequest<WarehouseRow[]>('/api/v1/warehouses'),
+    enabled: canReadWarehouses,
   });
 
   const params = new URLSearchParams({ page: String(page), limit: '25' });

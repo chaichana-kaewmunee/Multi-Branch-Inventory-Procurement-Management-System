@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createBrowserRouter, Link, Navigate, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
 import './index.css';
 import { AppShell } from './components/AppShell';
 import { LoadingState } from './components/AsyncState';
@@ -66,23 +66,7 @@ function RequirePermission({ permission, children }: { permission: string; child
   const allowed = activeOrg?.permissions ? activeOrg.permissions.includes(permission) : false;
 
   if (!allowed) {
-    return (
-      <div className="flex min-h-[55vh] flex-col items-center justify-center space-y-3 text-center">
-        <div className="rounded-[var(--radius-sm)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-2.5 py-1 font-mono text-xs font-semibold text-[var(--status-danger-ink)]">
-          403 Access Denied
-        </div>
-        <h1 className="text-lg font-semibold text-[var(--ink-primary)]">Permission required</h1>
-        <p className="max-w-sm text-xs text-[var(--ink-muted)]">
-          Your active role does not have <code className="font-mono">{permission}</code> access in this organization.
-        </p>
-        <Link
-          to="/"
-          className="sf-focus-ring rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)]"
-        >
-          Back to Dashboard
-        </Link>
-      </div>
-    );
+    return <Navigate to="/" replace />;
   }
   return <>{children}</>;
 }

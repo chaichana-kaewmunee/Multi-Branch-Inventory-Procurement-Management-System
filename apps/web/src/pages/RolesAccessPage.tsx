@@ -28,6 +28,7 @@ export function RolesAccessPage() {
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
   const canManageRole = useHasPermission('role.manage');
+  const canReadWarehouses = useHasPermission('warehouse.read');
 
   const [editing, setEditing] = useState<MemberRow | null>(null);
   const [roleName, setRoleName] = useState<string>('staff');
@@ -87,6 +88,7 @@ export function RolesAccessPage() {
   const branches = useQuery({
     queryKey: ['branches'],
     queryFn: () => apiRequest<BranchRow[]>('/api/v1/branches'),
+    enabled: canReadWarehouses,
   });
 
   const updateAccess = useMutation({

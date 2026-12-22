@@ -231,41 +231,47 @@ export function AuditLogsPage() {
         </div>
       </div>
 
-      <DataTable
-        rows={logs.data?.items ?? []}
-        rowKey={(r) => r.id}
-        loading={logs.isLoading}
-        error={isForbidden ? forbiddenMessage : logs.isError ? logs.error.message : null}
-        onRetry={isForbidden ? undefined : () => void logs.refetch()}
-        pagination={{ page, limit: 25, total: logs.data?.total ?? 0, onPageChange: setPage }}
-        columns={[
-          {
-            key: 'createdAt',
-            header: t('createdAt'),
-            render: (r) => <span className="sf-tabular text-xs text-[var(--ink-muted)]">{new Date(r.createdAt).toLocaleString()}</span>,
-          },
-          {
-            key: 'action',
-            header: 'Action',
-            render: (r) => <Badge variant="info">{r.action}</Badge>,
-          },
-          {
-            key: 'entityType',
-            header: 'Entity',
-            render: (r) => <span className="font-mono text-xs text-[var(--ink-primary)]">{r.entityType}</span>,
-          },
-          {
-            key: 'entityId',
-            header: 'Entity ID',
-            render: (r) => <span className="font-mono text-xs text-[var(--ink-muted)]">{r.entityId.slice(0, 8)}…</span>,
-          },
-          {
-            key: 'userId',
-            header: 'User ID',
-            render: (r) => <span className="font-mono text-xs text-[var(--ink-muted)]">{r.userId.slice(0, 8)}…</span>,
-          },
-        ]}
-      />
+      {serverAllowsAuditLogs ? (
+        <DataTable
+          rows={logs.data?.items ?? []}
+          rowKey={(r) => r.id}
+          loading={logs.isLoading}
+          error={logs.isError ? logs.error.message : null}
+          onRetry={() => void logs.refetch()}
+          pagination={{ page, limit: 25, total: logs.data?.total ?? 0, onPageChange: setPage }}
+          columns={[
+            {
+              key: 'createdAt',
+              header: t('createdAt'),
+              render: (r) => <span className="sf-tabular text-xs text-[var(--ink-muted)]">{new Date(r.createdAt).toLocaleString()}</span>,
+            },
+            {
+              key: 'action',
+              header: 'Action',
+              render: (r) => <Badge variant="info">{r.action}</Badge>,
+            },
+            {
+              key: 'entityType',
+              header: 'Entity',
+              render: (r) => <span className="font-mono text-xs text-[var(--ink-primary)]">{r.entityType}</span>,
+            },
+            {
+              key: 'entityId',
+              header: 'Entity ID',
+              render: (r) => <span className="font-mono text-xs text-[var(--ink-muted)]">{r.entityId.slice(0, 8)}…</span>,
+            },
+            {
+              key: 'userId',
+              header: 'User ID',
+              render: (r) => <span className="font-mono text-xs text-[var(--ink-muted)]">{r.userId.slice(0, 8)}…</span>,
+            },
+          ]}
+        />
+      ) : (
+        <div className="rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-xs text-[var(--ink-muted)]">
+          {forbiddenMessage}
+        </div>
+      )}
     </section>
   );
 }

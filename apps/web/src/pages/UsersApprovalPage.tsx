@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, ConfirmDialog, DataTable, Drawer, Input, Select, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { useHasPermission } from '../lib/auth';
 import { useT } from '../lib/i18n';
 
 interface UserAccount {
@@ -17,6 +18,7 @@ export function UsersApprovalPage() {
   const t = useT();
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const canReadWarehouses = useHasPermission('warehouse.read');
   const [filter, setFilter] = useState<'pending' | 'all'>('pending');
   const [confirmAction, setConfirmAction] = useState<{ user: UserAccount; type: 'approve' | 'reject' | 'unlock' } | null>(null);
   const [approveBranchIds, setApproveBranchIds] = useState<string[]>([]);
@@ -37,6 +39,7 @@ export function UsersApprovalPage() {
   const branches = useQuery({
     queryKey: ['branches'],
     queryFn: () => apiRequest<Array<{ id: string; code: string; name: string }>>('/api/v1/branches'),
+    enabled: canReadWarehouses,
   });
 
   const inviteMember = useMutation({
