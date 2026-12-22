@@ -35,6 +35,7 @@ export function WarehousesPage() {
   const [branchName, setBranchName] = useState('');
   const [branchError, setBranchError] = useState<string | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<WarehouseRow | null>(null);
+  const [locWarehouse, setLocWarehouse] = useState<WarehouseRow | null>(null);
   const [branchId, setBranchId] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -226,14 +227,18 @@ export function WarehousesPage() {
               key: 'actions',
               header: t('actions'),
               align: 'right',
-              render: (w) =>
-                canManageWh && w.isActive ? (
-                  <Button size="sm" variant="danger" onClick={() => setDeactivateTarget(w)}>
-                    Deactivate
+              render: (w) => (
+                <div className="inline-flex gap-1.5">
+                  <Button size="sm" variant="secondary" onClick={() => setLocWarehouse(w)}>
+                    Locations
                   </Button>
-                ) : (
-                  <span className="text-xs text-[var(--ink-subtle)]">—</span>
-                ),
+                  {canManageWh && w.isActive && (
+                    <Button size="sm" variant="danger" onClick={() => setDeactivateTarget(w)}>
+                      Deactivate
+                    </Button>
+                  )}
+                </div>
+              ),
             },
           ]}
         />
@@ -371,6 +376,12 @@ export function WarehousesPage() {
         </form>
       </Drawer>
 
+      <WarehouseLocationsDrawer
+        warehouse={locWarehouse}
+        canManage={canManageWh}
+        onClose={() => setLocWarehouse(null)}
+      />
+
       <ConfirmDialog
         open={deactivateTarget !== null}
         title="Deactivate warehouse"
@@ -383,5 +394,162 @@ export function WarehousesPage() {
         }}
       />
     </div>
+  );
+}
+
+interface LocationRow {
+  id: string;
+  code: string;
+  capacity: string | null;
+}
+
+function WarehouseLocationsDrawer({
+  warehouse,
+  canManage,
+  onClose,
+}: {
+  warehouse: WarehouseRow | null;
+  canManage: boolean;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const qc = useQueryClient();
+  const pushToast = useToastStore((s) => s.push);
+  const [locCode, setLocCode] = useState('');
+  const [locCapacity, setLocCapacity] = useState('');
+  const [locError, setLocError] = useState<string | null>(null);
+
+  const locations = useQuery({
+    queryKey: ['warehouse-locations', warehouse?.id],
+    queryFn: () => apiRequest<LocationRow[]>(`/api/v1/warehouses/${warehouse!.id}/locations`),
+    enabled: warehouse !== null,
+  });
+
+  const addLocation = useMutation({
+    mutationFn: () =>
+      apiRequest(`/api/v1/warehouses/${warehouse!.id}/locations`, {
+        method: 'POST',
+        body: JSON.stringify({
+          code: locCode.trim(),
+          capacity: locCapacity.trim() || undefined,
+        }),
+      }),
+    onSuccess: () => {
+      setLocCode('');
+      setLocCapacity('');
+      setLocError(null);
+      pushToast('Location added', 'success');
+      void qc.invalidateQueries({ queryKey: ['warehouse-locations', warehouse?.id] });
+    },
+    onError: (err) => {
+      setLocError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+    },
+  });
+
+  const deleteLocation = useMutation({
+    mutationFn: (locationId: string) =>
+      apiRequest(`/api/v1/warehouses/${warehouse!.id}/locations/${locationId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      pushToast('Location removed', 'success');
+      void qc.invalidateQueries({ queryKey: ['warehouse-locations', warehouse?.id] });
+    },
+    onError: (err) => {
+      pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
+    },
+  });
+
+  return (
+    <Drawer
+      open={warehouse !== null}
+      onClose={onClose}
+      title={warehouse ? `Locations — ${warehouse.code} (${warehouse.name})` : 'Warehouse Locations'}
+      widthClassName="max-w-lg"
+    >
+      {warehouse && (
+        <div className="space-y-4 text-xs">
+          {canManage && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!locCode.trim()) {
+                  setLocError('Location code is required');
+                  return;
+                }
+                addLocation.mutate();
+              }}
+              className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3"
+            >
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  label="Bin / Shelf Code *"
+                  value={locCode}
+                  onChange={(e) => setLocCode(e.target.value)}
+                  placeholder="A-01-01"
+                />
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.001"
+                  label="Capacity (optional)"
+                  value={locCapacity}
+                  onChange={(e) => setLocCapacity(e.target.value)}
+                  placeholder="100"
+                />
+              </div>
+              {locError && (
+                <div role="alert" className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
+                  {locError}
+                </div>
+              )}
+              <div className="flex justify-end">
+                <Button type="submit" size="sm" loading={addLocation.isPending}>
+                  + Add Location
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {locations.isLoading ? (
+            <p className="text-[var(--ink-muted)]">{t('loading')}</p>
+          ) : (locations.data?.length ?? 0) === 0 ? (
+            <p className="text-[var(--ink-muted)]">{t('empty')}</p>
+          ) : (
+            <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border-hairline)]">
+              <table className="w-full text-left">
+                <thead className="bg-[var(--bg-canvas)] text-[var(--ink-muted)]">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Code</th>
+                    <th className="px-3 py-2 text-right font-medium">Capacity</th>
+                    {canManage && <th className="px-3 py-2 text-right font-medium">{t('actions')}</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-hairline)]">
+                  {locations.data!.map((loc) => (
+                    <tr key={loc.id}>
+                      <td className="px-3 py-2 font-mono font-medium text-[var(--accent-primary)]">{loc.code}</td>
+                      <td className="sf-tabular px-3 py-2 text-right font-mono text-[var(--ink-muted)]">
+                        {loc.capacity ?? '—'}
+                      </td>
+                      {canManage && (
+                        <td className="px-3 py-2 text-right">
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            loading={deleteLocation.isPending}
+                            onClick={() => deleteLocation.mutate(loc.id)}
+                          >
+                            Delete
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </Drawer>
   );
 }

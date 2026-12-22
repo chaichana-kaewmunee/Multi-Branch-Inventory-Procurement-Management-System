@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, type ReactNode } from 'react';
+import { StrictMode, useEffect, useRef, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
@@ -110,14 +110,19 @@ const router = createBrowserRouter([
 
 function RootApp() {
   const userId = useAuthStore((s) => s.user?.userId ?? null);
+  const prevUserIdRef = useRef<string | null>(userId);
 
   useEffect(() => {
     void hydrateAuth();
   }, []);
 
-  // Clear React Query cache whenever auth user clears (401 expiry/revocation) or switches (F26/F27/F28)
+  // Clear React Query cache whenever auth user clears (401 expiry/revocation) or switches (F26/F27/F28),
+  // but NOT on initial hydration (null -> userId) where child queries have just mounted and started fetching.
   useEffect(() => {
-    queryClient.clear();
+    if (prevUserIdRef.current !== null && prevUserIdRef.current !== userId) {
+      queryClient.clear();
+    }
+    prevUserIdRef.current = userId;
   }, [userId]);
 
   return (

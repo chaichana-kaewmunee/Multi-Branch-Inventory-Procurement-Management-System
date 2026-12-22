@@ -5,6 +5,7 @@ import { authorize, resolveEntityBranch, resolveWarehouseBranch } from '../auth/
 import { requireSession } from '../routes/auth.js';
 import { eq, and } from 'drizzle-orm';
 import { idempotencyContextFromRequest, IdempotencyError } from '../idempotency.js';
+import { notifyApprovers } from '../notifications/in-app.js';
 
 const uuid = t.String({ format: 'uuid' });
 const quantity = t.String({ maxLength: 19, pattern: '^[0-9]+(\\.[0-9]{1,3})?$' });
@@ -253,6 +254,14 @@ export function createTransferRoutes(prefix: string) {
     }
     try {
       const transfer = await TransferService.submit(params.id, session.userId, session.activeOrganizationId!);
+      await notifyApprovers({
+        organizationId: session.activeOrganizationId!,
+        permission: 'transfer.approve',
+        excludeUserId: session.userId,
+        branchId,
+        title: `Transfer ${transfer.documentNo} awaiting approval`,
+        body: `Stock transfer ${transfer.documentNo} has been submitted for approval.`,
+      });
       return { success: true, data: transfer };
     } catch (e: unknown) {
       if (e instanceof TransferError) {

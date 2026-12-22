@@ -15,6 +15,7 @@ import {
   updatePurchaseOrder,
 } from '../procurement/purchase-order-service.js';
 import { idempotencyContextFromRequest } from '../idempotency.js';
+import { notifyApprovers } from '../notifications/in-app.js';
 
 type ErrorBody = { success: false; error: { code: string; message: string } };
 
@@ -206,6 +207,14 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         set.status = r.error.status;
         return errorBody(r.error.code, r.error.message);
       }
+      await notifyApprovers({
+        organizationId: g.orgId,
+        permission: 'purchase.approve',
+        excludeUserId: g.userId,
+        branchId,
+        title: `PO ${r.value.documentNo} awaiting approval`,
+        body: `Purchase Order ${r.value.documentNo} has been submitted for approval.`,
+      });
       return { success: true, data: r.value };
     },
     { params: t.Object({ id: uuid }) },

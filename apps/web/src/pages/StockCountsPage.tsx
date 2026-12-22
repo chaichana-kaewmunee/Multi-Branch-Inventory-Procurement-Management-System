@@ -245,73 +245,73 @@ export function StockCountsPage() {
 
       {tab === 'counts' ? (
         <DataTable
-        rows={counts.data?.items ?? []}
-        rowKey={(c) => c.id}
-        onRowClick={(c) => setSelectedId(c.id)}
-        loading={counts.isLoading}
-        error={counts.isError ? counts.error.message : null}
-        onRetry={() => void counts.refetch()}
-        pagination={{ page, limit: 20, total: counts.data?.total ?? 0, onPageChange: setPage }}
-        columns={[
-          {
-            key: 'referencePeriod',
-            header: 'Period',
-            render: (c) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{c.referencePeriod}</span>,
-          },
-          {
-            key: 'status',
-            header: t('status'),
-            render: (c) => <Badge variant={statusToBadgeVariant(c.status)}>{c.status}</Badge>,
-          },
-          {
-            key: 'createdAt',
-            header: t('createdAt'),
-            render: (c) => <span className="sf-tabular text-xs text-[var(--ink-muted)]">{new Date(c.createdAt).toLocaleDateString()}</span>,
-          },
-          {
-            key: 'actions',
-            header: t('actions'),
-            align: 'right',
-            render: (c) => (
-              <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-                {(c.status === 'draft' || c.status === 'counting') && (
-                  <>
-                    {canUpdate && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          setRecordError(null);
-                          setRecordQty('0');
-                          setBatchCounts({});
-                          setRecordTarget(c);
-                        }}
-                      >
-                        Record Count
-                      </Button>
-                    )}
-                    {canCreate && (
-                      <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ count: c, op: 'submit' })}>
-                        Submit
-                      </Button>
-                    )}
-                  </>
-                )}
-                {c.status === 'submitted' && canReconcile && (
-                  <Button size="sm" variant="primary" onClick={() => setConfirmOp({ count: c, op: 'reconcile' })}>
-                    Reconcile
-                  </Button>
-                )}
-                {['draft', 'counting', 'submitted'].includes(c.status) && canCreate && (
-                  <Button size="sm" variant="danger" onClick={() => setConfirmOp({ count: c, op: 'cancel' })}>
-                    Cancel
-                  </Button>
-                )}
-              </div>
-            ),
-          },
-        ]}
-      />
+          rows={counts.data?.items ?? []}
+          rowKey={(c) => c.id}
+          onRowClick={(c) => setSelectedId(c.id)}
+          loading={counts.isLoading}
+          error={counts.isError ? counts.error.message : null}
+          onRetry={() => void counts.refetch()}
+          pagination={{ page, limit: 20, total: counts.data?.total ?? 0, onPageChange: setPage }}
+          columns={[
+            {
+              key: 'referencePeriod',
+              header: 'Period',
+              render: (c) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{c.referencePeriod}</span>,
+            },
+            {
+              key: 'status',
+              header: t('status'),
+              render: (c) => <Badge variant={statusToBadgeVariant(c.status)}>{c.status}</Badge>,
+            },
+            {
+              key: 'createdAt',
+              header: t('createdAt'),
+              render: (c) => <span className="sf-tabular text-xs text-[var(--ink-muted)]">{new Date(c.createdAt).toLocaleDateString()}</span>,
+            },
+            {
+              key: 'actions',
+              header: t('actions'),
+              align: 'right',
+              render: (c) => (
+                <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+                  {(c.status === 'draft' || c.status === 'counting') && (
+                    <>
+                      {canUpdate && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setRecordError(null);
+                            setRecordQty('0');
+                            setBatchCounts({});
+                            setRecordTarget(c);
+                          }}
+                        >
+                          Record Count
+                        </Button>
+                      )}
+                      {canCreate && (
+                        <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ count: c, op: 'submit' })}>
+                          Submit
+                        </Button>
+                      )}
+                    </>
+                  )}
+                  {c.status === 'submitted' && canReconcile && (
+                    <Button size="sm" variant="primary" onClick={() => setConfirmOp({ count: c, op: 'reconcile' })}>
+                      Reconcile
+                    </Button>
+                  )}
+                  {['draft', 'counting', 'submitted'].includes(c.status) && canCreate && (
+                    <Button size="sm" variant="danger" onClick={() => setConfirmOp({ count: c, op: 'cancel' })}>
+                      Cancel
+                    </Button>
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
       ) : (
         <DataTable
           rows={schedules.data?.items ?? []}

@@ -132,7 +132,7 @@ export async function getDashboardReport(orgId: string, scope: WarehouseScope, l
 export async function getInventoryValuation(
   orgId: string,
   scope: WarehouseScope,
-  params: { warehouseId?: string; branchId?: string } & PaginationParams,
+  params: { warehouseId?: string; branchId?: string; productId?: string } & PaginationParams,
 ) {
   const db = getDb();
   const { page, limit, offset } = paginate(params);
@@ -142,6 +142,7 @@ export async function getInventoryValuation(
   if (sf) where.push(sf);
   if (params.warehouseId) where.push(eq(schema.stockBalances.warehouseId, params.warehouseId));
   if (params.branchId) where.push(eq(schema.warehouses.branchId, params.branchId));
+  if (params.productId) where.push(eq(schema.stockBalances.productId, params.productId));
 
   const rows = await db
     .select({

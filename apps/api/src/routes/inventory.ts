@@ -55,6 +55,7 @@ export const inventoryRoutes = new Elysia({ prefix: '/api/v1/inventory' })
       const data = await getInventoryValuation(g.orgId, g.scope, {
         warehouseId: query.warehouseId,
         branchId: query.branchId,
+        productId: query.productId,
         page: query.page,
         limit: query.limit,
       });
@@ -64,6 +65,7 @@ export const inventoryRoutes = new Elysia({ prefix: '/api/v1/inventory' })
       query: t.Object({
         warehouseId: t.Optional(uuid),
         branchId: t.Optional(uuid),
+        productId: t.Optional(uuid),
         page: t.Optional(t.Numeric({ minimum: 1 })),
         limit: t.Optional(t.Numeric({ minimum: 1, maximum: 200 })),
       }),

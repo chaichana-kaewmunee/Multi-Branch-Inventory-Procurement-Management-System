@@ -39,11 +39,13 @@ export function ProductsPage() {
   const canCreate = useHasPermission('product.create');
   const canUpdate = useHasPermission('product.update');
   const canDelete = useHasPermission('product.delete');
+  const canReadInventory = useHasPermission('inventory.read');
 
   const [tab, setTab] = useState<'products' | 'categories' | 'units'>('products');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [detailProduct, setDetailProduct] = useState<ProductRow | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<ProductRow | null>(null);
   const [sku, setSku] = useState('');
@@ -339,6 +341,7 @@ export function ProductsPage() {
         <DataTable
           rows={items}
           rowKey={(p) => p.id}
+          onRowClick={(p) => setDetailProduct(p)}
           loading={products.isLoading}
           error={products.isError ? products.error.message : null}
           onRetry={() => void products.refetch()}
@@ -395,7 +398,7 @@ export function ProductsPage() {
               header: t('actions'),
               align: 'right',
               render: (p) => (
-                <div className="inline-flex gap-1.5">
+                <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
                   {canUpdate && (
                     <Button size="sm" variant="secondary" onClick={() => startEdit(p)}>
                       Edit
@@ -702,6 +705,12 @@ export function ProductsPage() {
         </form>
       </Drawer>
 
+      <ProductDetailDrawer
+        product={detailProduct}
+        canReadInventory={canReadInventory}
+        onClose={() => setDetailProduct(null)}
+      />
+
       <ConfirmDialog
         open={deactivateTarget !== null}
         title="Deactivate product"
@@ -714,5 +723,156 @@ export function ProductsPage() {
         }}
       />
     </div>
+  );
+}
+
+function ProductDetailDrawer({
+  product,
+  canReadInventory,
+  onClose,
+}: {
+  product: ProductRow | null;
+  canReadInventory: boolean;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const balances = useQuery({
+    queryKey: ['product-detail-balances', product?.id],
+    queryFn: () =>
+      apiRequest<{
+        items: Array<{
+          warehouseId: string;
+          warehouseCode: string;
+          warehouseName: string;
+          quantity: string;
+          reservedQuantity?: string;
+          availableQuantity?: string;
+        }>;
+      }>(`/api/v1/inventory/balances?productId=${product!.id}&limit=50`),
+    enabled: product !== null && canReadInventory,
+  });
+
+  const movements = useQuery({
+    queryKey: ['product-detail-movements', product?.id],
+    queryFn: () =>
+      apiRequest<{
+        items: Array<{
+          id: string;
+          createdAt: string;
+          warehouseCode: string;
+          movementType: string;
+          quantity: string;
+        }>;
+      }>(`/api/v1/inventory/movements?productId=${product!.id}&limit=20`),
+    enabled: product !== null && canReadInventory,
+  });
+
+  return (
+    <Drawer
+      open={product !== null}
+      onClose={onClose}
+      title={product ? `${product.sku} — ${product.name}` : t('product')}
+      subtitle={product?.binLocation ? `Bin: ${product.binLocation}` : undefined}
+      widthClassName="max-w-xl"
+    >
+      {product && (
+        <div className="space-y-5 text-xs">
+          <div className="grid grid-cols-2 gap-3 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
+            <div>
+              <div className="text-[var(--ink-muted)]">{t('unitCost')}</div>
+              <div className="sf-tabular mt-0.5 font-mono font-semibold text-[var(--ink-primary)]">{product.unitCost}</div>
+            </div>
+            <div>
+              <div className="text-[var(--ink-muted)]">{t('status')}</div>
+              <div className="mt-0.5">
+                <Badge variant={statusToBadgeVariant(product.status)}>{product.status}</Badge>
+              </div>
+            </div>
+            {product.variantAttributes && Object.keys(product.variantAttributes).length > 0 && (
+              <div className="col-span-2">
+                <div className="text-[var(--ink-muted)]">Variants</div>
+                <div className="mt-0.5 text-[var(--ink-primary)]">
+                  {Object.entries(product.variantAttributes)
+                    .map(([k, v]) => `${k}: ${v}`)
+                    .join(' · ')}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {!canReadInventory ? (
+            <p className="text-[var(--ink-muted)]">Inventory balances and movements require inventory.read permission.</p>
+          ) : (
+            <>
+              <div className="space-y-2">
+                <h3 className="font-semibold text-[var(--ink-primary)]">Stock by Warehouse</h3>
+                {balances.isLoading ? (
+                  <p className="text-[var(--ink-muted)]">{t('loading')}</p>
+                ) : (balances.data?.items.length ?? 0) === 0 ? (
+                  <p className="text-[var(--ink-muted)]">{t('empty')}</p>
+                ) : (
+                  <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border-hairline)]">
+                    <table className="w-full text-left">
+                      <thead className="bg-[var(--bg-canvas)] text-[var(--ink-muted)]">
+                        <tr>
+                          <th className="px-3 py-2 font-medium">{t('warehouse')}</th>
+                          <th className="px-3 py-2 text-right font-medium">{t('quantity')}</th>
+                          <th className="px-3 py-2 text-right font-medium">Reserved</th>
+                          <th className="px-3 py-2 text-right font-medium">Available</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-hairline)]">
+                        {balances.data!.items.map((b) => (
+                          <tr key={b.warehouseId}>
+                            <td className="px-3 py-2">{b.warehouseCode} — {b.warehouseName}</td>
+                            <td className="sf-tabular px-3 py-2 text-right font-mono">{b.quantity}</td>
+                            <td className="sf-tabular px-3 py-2 text-right font-mono text-[var(--status-warning-ink)]">{b.reservedQuantity ?? '0.000'}</td>
+                            <td className="sf-tabular px-3 py-2 text-right font-mono text-[var(--status-success-ink)]">{b.availableQuantity ?? b.quantity}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="font-semibold text-[var(--ink-primary)]">Recent Movements</h3>
+                {movements.isLoading ? (
+                  <p className="text-[var(--ink-muted)]">{t('loading')}</p>
+                ) : (movements.data?.items.length ?? 0) === 0 ? (
+                  <p className="text-[var(--ink-muted)]">{t('empty')}</p>
+                ) : (
+                  <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border-hairline)]">
+                    <table className="w-full text-left">
+                      <thead className="bg-[var(--bg-canvas)] text-[var(--ink-muted)]">
+                        <tr>
+                          <th className="px-3 py-2 font-medium">{t('createdAt')}</th>
+                          <th className="px-3 py-2 font-medium">{t('warehouse')}</th>
+                          <th className="px-3 py-2 font-medium">Type</th>
+                          <th className="px-3 py-2 text-right font-medium">{t('quantity')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-hairline)]">
+                        {movements.data!.items.map((m) => (
+                          <tr key={m.id}>
+                            <td className="sf-tabular px-3 py-2 text-[var(--ink-muted)]">{new Date(m.createdAt).toLocaleString()}</td>
+                            <td className="px-3 py-2">{m.warehouseCode}</td>
+                            <td className="px-3 py-2"><Badge variant="info">{m.movementType}</Badge></td>
+                            <td className={`sf-tabular px-3 py-2 text-right font-mono font-semibold ${m.quantity.startsWith('-') ? 'text-[var(--status-danger-ink)]' : 'text-[var(--status-success-ink)]'}`}>
+                              {m.quantity}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </Drawer>
   );
 }

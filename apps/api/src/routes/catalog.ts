@@ -4,7 +4,7 @@
  * then the catalog service. Foreign-org ids return 404 (SEC-01/02).
  */
 import { Elysia, t } from 'elysia';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
 import { authorize } from '../auth/rbac.js';
 import { requireSession } from './auth.js';
@@ -409,4 +409,119 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
         name: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
       }),
     },
+  )
+  .get(
+    '/warehouses/:id/locations',
+    async ({ params, request, set }) => {
+      const g = await gate(request, 'warehouse.read');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const warehouse = await catalog.getWarehouse(g.orgId, params.id);
+      if (!warehouse) {
+        set.status = 404;
+        return errorBody('NOT_FOUND', 'Warehouse not found');
+      }
+      if (!g.isOrgWide && !g.branchIds.has(warehouse.branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const db = getDb();
+      const items = await db
+        .select()
+        .from(schema.warehouseLocations)
+        .where(
+          and(
+            eq(schema.warehouseLocations.organizationId, g.orgId),
+            eq(schema.warehouseLocations.warehouseId, params.id),
+          ),
+        )
+        .orderBy(schema.warehouseLocations.code);
+      return { success: true, data: items };
+    },
+    { params: idParams },
+  )
+  .post(
+    '/warehouses/:id/locations',
+    async ({ params, body, request, set }) => {
+      const g = await gate(request, 'warehouse.manage');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const warehouse = await catalog.getWarehouse(g.orgId, params.id);
+      if (!warehouse) {
+        set.status = 404;
+        return errorBody('NOT_FOUND', 'Warehouse not found');
+      }
+      if (!g.isOrgWide && !g.branchIds.has(warehouse.branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const db = getDb();
+      try {
+        const [created] = await db
+          .insert(schema.warehouseLocations)
+          .values({
+            organizationId: g.orgId,
+            warehouseId: params.id,
+            code: body.code.trim(),
+            capacity: body.capacity ?? null,
+          })
+          .returning();
+        set.status = 201;
+        return { success: true, data: created };
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr.code === '23505') {
+          set.status = 409;
+          return errorBody('CONFLICT', 'Location code already exists in this warehouse');
+        }
+        throw err;
+      }
+    },
+    {
+      params: idParams,
+      body: t.Object({
+        code: t.String({ minLength: 1, maxLength: 50 }),
+        capacity: t.Optional(t.String({ pattern: '^\\d{1,15}(\\.\\d{1,3})?$' })),
+      }),
+    },
+  )
+  .delete(
+    '/warehouses/:id/locations/:locationId',
+    async ({ params, request, set }) => {
+      const g = await gate(request, 'warehouse.manage');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const warehouse = await catalog.getWarehouse(g.orgId, params.id);
+      if (!warehouse) {
+        set.status = 404;
+        return errorBody('NOT_FOUND', 'Warehouse not found');
+      }
+      if (!g.isOrgWide && !g.branchIds.has(warehouse.branchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const db = getDb();
+      const [deleted] = await db
+        .delete(schema.warehouseLocations)
+        .where(
+          and(
+            eq(schema.warehouseLocations.id, params.locationId),
+            eq(schema.warehouseLocations.warehouseId, params.id),
+            eq(schema.warehouseLocations.organizationId, g.orgId),
+          ),
+        )
+        .returning();
+      if (!deleted) {
+        set.status = 404;
+        return errorBody('NOT_FOUND', 'Location not found');
+      }
+      return { success: true, data: deleted };
+    },
+    { params: t.Object({ id: uuid, locationId: uuid }) },
   );

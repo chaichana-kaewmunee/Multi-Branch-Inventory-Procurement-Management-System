@@ -6,6 +6,7 @@ import { requireSession } from './auth.js';
 import { CounterService } from '../inventory/counter.js';
 import { AuditService } from '../inventory/audit.js';
 import { createPurchaseOrder } from '../procurement/purchase-order-service.js';
+import { notifyApprovers } from '../notifications/in-app.js';
 
 const audit = new AuditService();
 
@@ -209,6 +210,15 @@ export const purchaseRequisitionRoutes = new Elysia({ prefix: '/api/v1/purchase-
         .set({ status: 'submitted' })
         .where(eq(schema.purchaseRequisitions.id, pr.id))
         .returning();
+      const prBranchId = await resolveWarehouseBranch(g.orgId, pr.warehouseId);
+      await notifyApprovers({
+        organizationId: g.orgId,
+        permission: 'purchase.approve',
+        excludeUserId: g.userId,
+        branchId: prBranchId,
+        title: `PR ${pr.documentNo} awaiting approval`,
+        body: `Purchase Requisition ${pr.documentNo} has been submitted for approval.`,
+      });
       return { success: true, data: updated };
     },
     { params: t.Object({ id: uuid }) },

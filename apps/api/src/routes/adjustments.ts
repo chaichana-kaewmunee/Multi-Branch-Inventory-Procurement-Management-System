@@ -6,6 +6,7 @@ import { requireSession } from '../routes/auth.js';
 import { AdjustmentService } from '../inventory/adjustment.js';
 import { InsufficientStockError } from '../inventory/stock.js';
 import { idempotencyContextFromRequest, IdempotencyError } from '../idempotency.js';
+import { notifyApprovers } from '../notifications/in-app.js';
 
 const uuid = t.String({ format: 'uuid' });
 
@@ -140,6 +141,14 @@ export function createAdjustmentRoutes(prefix: string) {
     }
     try {
       const result = await AdjustmentService.submit(params.id, session.userId, session.activeOrganizationId!);
+      await notifyApprovers({
+        organizationId: session.activeOrganizationId!,
+        permission: 'inventory.adjust.approve',
+        excludeUserId: session.userId,
+        branchId,
+        title: `Adjustment ${result.documentNo} awaiting approval`,
+        body: `Inventory adjustment ${result.documentNo} has been submitted for approval.`,
+      });
       return { success: true, data: result };
     } catch (e: unknown) {
       set.status = e instanceof Error && e.message === 'Adjustment not found' ? 404 : 400;
