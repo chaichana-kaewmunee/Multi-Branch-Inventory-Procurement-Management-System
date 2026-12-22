@@ -1,5 +1,10 @@
+import path from 'node:path';
+import dotenv from 'dotenv';
 import { and, eq } from 'drizzle-orm';
 import { closeDb, getDb, schema, seedRbac } from './index.js';
+
+// .env lives at the monorepo root; scripts may run with a different cwd
+dotenv.config({ path: path.resolve(import.meta.dir, '../../.env') });
 
 const DEMO_PASSWORD = 'Password!123';
 
@@ -118,7 +123,14 @@ async function main() {
       .returning();
   }
 
-  const sampleProducts = [
+  const sampleProducts: Array<{
+    sku: string;
+    name: string;
+    qty: string;
+    cost: string;
+    binLocation: string;
+    variantAttributes: Record<string, string>;
+  }> = [
     {
       sku: 'DEMO-001',
       name: 'Wireless Barcode Scanner',
