@@ -74,8 +74,8 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navDashboard')}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+        <h1 className="text-[var(--text-page-title)] font-semibold tracking-tight text-[var(--ink-primary)]">{t('navDashboard')}</h1>
         <div className="flex flex-wrap gap-2">
           <Link
             to="/purchase-orders"

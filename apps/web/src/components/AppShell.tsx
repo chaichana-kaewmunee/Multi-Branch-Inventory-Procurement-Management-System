@@ -82,10 +82,10 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
               end={item.end}
               onClick={onNavigate}
               className={({ isActive }) =>
-                `sf-focus-ring block rounded-[var(--radius-md)] px-2.5 py-1.5 text-sm font-medium transition-colors ${
+                `sf-focus-ring block rounded-[var(--radius-md)] border-l-2 px-2.5 py-1.5 text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-                    : 'text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--ink-primary)]'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                    : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--ink-primary)]'
                 }`
               }
             >

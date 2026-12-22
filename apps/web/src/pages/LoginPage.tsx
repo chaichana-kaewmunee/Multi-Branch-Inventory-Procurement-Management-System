@@ -48,60 +48,88 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 text-[var(--ink-primary)]">
-      <div className="w-full max-w-sm rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
-        <div className="mb-6 flex items-start justify-between gap-2">
+    <div className="grid min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] lg:grid-cols-2">
+      <aside className="hidden flex-col justify-between border-r border-[var(--border-hairline)] bg-[#0f5c4d] p-10 text-white lg:flex">
+        <div>
+          <div className="font-mono text-xs font-semibold tracking-wider text-emerald-200">STOCKFLOW</div>
+          <h2 className="mt-4 max-w-md text-2xl font-semibold tracking-tight">
+            {t('appSubtitle')}
+          </h2>
+          <p className="mt-3 max-w-md text-sm leading-relaxed text-emerald-100/90">
+            Multi-branch stock ledger, purchase requisitions, goods receiving, and branch-scoped audit trail in one verifiable workspace.
+          </p>
+        </div>
+        <div className="grid grid-cols-3 gap-4 border-t border-white/15 pt-6 font-mono text-xs">
           <div>
-            <h1 className="text-lg font-bold tracking-wide text-[var(--accent-primary)]">{t('appTitle')}</h1>
-            <p className="mt-0.5 text-xs text-[var(--ink-muted)]">{t('loginSubtitle')}</p>
+            <div className="text-emerald-200/80">Ledger</div>
+            <div className="mt-1 font-semibold">Append-only</div>
           </div>
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <Button variant="secondary" size="sm" onClick={toggleLocale}>
-              {locale.toUpperCase()}
-            </Button>
+          <div>
+            <div className="text-emerald-200/80">Scope</div>
+            <div className="mt-1 font-semibold">Multi-branch</div>
+          </div>
+          <div>
+            <div className="text-emerald-200/80">Costing</div>
+            <div className="mt-1 font-semibold">Moving WAC</div>
           </div>
         </div>
+      </aside>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <Input
-            id="login-email"
-            type="email"
-            autoComplete="email"
-            label={t('email')}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="owner@stockflow.local"
-          />
-          <Input
-            id="login-password"
-            type="password"
-            autoComplete="current-password"
-            label={t('password')}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
-            >
-              {error}
+      <div className="flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-sm rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
+          <div className="mb-6 flex items-start justify-between gap-2">
+            <div>
+              <h1 className="text-lg font-bold tracking-tight text-[var(--accent-primary)]">{t('appTitle')}</h1>
+              <p className="mt-0.5 text-xs text-[var(--ink-muted)]">{t('loginSubtitle')}</p>
             </div>
-          )}
+            <div className="flex items-center gap-2">
+              <ThemeToggle />
+              <Button variant="secondary" size="sm" onClick={toggleLocale}>
+                {locale.toUpperCase()}
+              </Button>
+            </div>
+          </div>
 
-          <Button type="submit" loading={submitting} className="w-full">
-            {t('signIn')}
-          </Button>
-        </form>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <Input
+              id="login-email"
+              type="email"
+              autoComplete="email"
+              label={t('email')}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="owner@stockflow.local"
+            />
+            <Input
+              id="login-password"
+              type="password"
+              autoComplete="current-password"
+              label={t('password')}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
 
-        <p className="mt-4 text-center text-xs text-[var(--ink-muted)]">
-          {t('noAccount')}{' '}
-          <Link to="/register" className="font-medium text-[var(--accent-primary)] hover:underline">
-            {t('createAccount')}
-          </Link>
-        </p>
+            {error && (
+              <div
+                role="alert"
+                className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
+              >
+                {error}
+              </div>
+            )}
+
+            <Button type="submit" loading={submitting} className="w-full">
+              {t('signIn')}
+            </Button>
+          </form>
+
+          <p className="mt-4 text-center text-xs text-[var(--ink-muted)]">
+            {t('noAccount')}{' '}
+            <Link to="/register" className="font-medium text-[var(--accent-primary)] hover:underline">
+              {t('createAccount')}
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );

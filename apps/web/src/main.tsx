@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, Link, Navigate, RouterProvider } from 'react-router-dom';
 import './index.css';
 import { AppShell } from './components/AppShell';
 import { LoadingState } from './components/AsyncState';
@@ -59,6 +59,34 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function RequirePermission({ permission, children }: { permission: string; children: ReactNode }) {
+  const user = useAuthStore((s) => s.user);
+  const activeOrgId = useAuthStore((s) => s.activeOrganizationId);
+  const activeOrg = user?.organizations.find((o) => o.id === activeOrgId);
+  const allowed = activeOrg?.permissions ? activeOrg.permissions.includes(permission) : false;
+
+  if (!allowed) {
+    return (
+      <div className="flex min-h-[55vh] flex-col items-center justify-center space-y-3 text-center">
+        <div className="rounded-[var(--radius-sm)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-2.5 py-1 font-mono text-xs font-semibold text-[var(--status-danger-ink)]">
+          403 Access Denied
+        </div>
+        <h1 className="text-lg font-semibold text-[var(--ink-primary)]">Permission required</h1>
+        <p className="max-w-sm text-xs text-[var(--ink-muted)]">
+          Your active role does not have <code className="font-mono">{permission}</code> access in this organization.
+        </p>
+        <Link
+          to="/"
+          className="sf-focus-ring rounded-[var(--radius-md)] bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-[var(--ink-on-accent)] hover:bg-[var(--accent-primary-hover)]"
+        >
+          Back to Dashboard
+        </Link>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
 const router = createBrowserRouter([
   {
     path: '/login',
@@ -77,19 +105,19 @@ const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <DashboardPage /> },
-      { path: 'products', element: <ProductsPage /> },
-      { path: 'warehouses', element: <WarehousesPage /> },
-      { path: 'suppliers', element: <SuppliersPage /> },
-      { path: 'purchase-orders', element: <PurchaseOrdersPage /> },
-      { path: 'goods-receipts', element: <GoodsReceiptsPage /> },
-      { path: 'transfers', element: <TransfersPage /> },
-      { path: 'inventory', element: <InventoryPage /> },
-      { path: 'stock-counts', element: <StockCountsPage /> },
-      { path: 'adjustments', element: <AdjustmentsPage /> },
-      { path: 'reports', element: <ReportsPage /> },
-      { path: 'audit-logs', element: <AuditLogsPage /> },
-      { path: 'settings/users', element: <UsersApprovalPage /> },
-      { path: 'settings/access', element: <RolesAccessPage /> },
+      { path: 'products', element: <RequirePermission permission="product.read"><ProductsPage /></RequirePermission> },
+      { path: 'warehouses', element: <RequirePermission permission="warehouse.read"><WarehousesPage /></RequirePermission> },
+      { path: 'suppliers', element: <RequirePermission permission="supplier.read"><SuppliersPage /></RequirePermission> },
+      { path: 'purchase-orders', element: <RequirePermission permission="purchase.read"><PurchaseOrdersPage /></RequirePermission> },
+      { path: 'goods-receipts', element: <RequirePermission permission="receiving.read"><GoodsReceiptsPage /></RequirePermission> },
+      { path: 'transfers', element: <RequirePermission permission="transfer.read"><TransfersPage /></RequirePermission> },
+      { path: 'inventory', element: <RequirePermission permission="inventory.read"><InventoryPage /></RequirePermission> },
+      { path: 'stock-counts', element: <RequirePermission permission="count.read"><StockCountsPage /></RequirePermission> },
+      { path: 'adjustments', element: <RequirePermission permission="inventory.read"><AdjustmentsPage /></RequirePermission> },
+      { path: 'reports', element: <RequirePermission permission="report.read"><ReportsPage /></RequirePermission> },
+      { path: 'audit-logs', element: <RequirePermission permission="audit.read"><AuditLogsPage /></RequirePermission> },
+      { path: 'settings/users', element: <RequirePermission permission="member.manage"><UsersApprovalPage /></RequirePermission> },
+      { path: 'settings/access', element: <RequirePermission permission="member.read"><RolesAccessPage /></RequirePermission> },
       { path: 'settings/sessions', element: <SessionsPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],

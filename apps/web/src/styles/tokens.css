@@ -1,37 +1,37 @@
-/* STOCKFLOW — Ledger Daylight Design Tokens */
+/* STOCKFLOW — Precision Warehouse Ledger Design Tokens */
 
 :root {
   color-scheme: light;
 
-  /* Core Surfaces & Canvas */
-  --bg-canvas: #f6f7f9;
-  --bg-surface: #ffffff;
-  --bg-surface-subtle: #f9fafb;
-  --bg-surface-hover: #f3f4f6;
+  /* Core Surfaces & Canvas (Archival Packing-Slip Neutral) */
+  --bg-canvas: #f3f4f0;
+  --bg-surface: #fcfdfb;
+  --bg-surface-subtle: #eaece6;
+  --bg-surface-hover: #e4e7df;
 
   /* Typography Ink */
-  --ink-primary: #111827;
-  --ink-muted: #4b5563;
-  --ink-subtle: #6b7280;
+  --ink-primary: #141a18;
+  --ink-muted: #525e5a;
+  --ink-subtle: #6d7a75;
   --ink-on-accent: #ffffff;
 
   /* Structural Borders */
-  --border-hairline: #e2e6ed;
-  --border-strong: #cbd5e1;
+  --border-hairline: #d9ddd4;
+  --border-strong: #bfc6ba;
 
-  /* Primary Operational Accent */
-  --accent-primary: #1d4ed8;
-  --accent-primary-hover: #1e40af;
-  --accent-primary-soft: #eff6ff;
+  /* Primary Operational Accent (Warehouse Customs Teal) */
+  --accent-primary: #0f5c4d;
+  --accent-primary-hover: #0b463a;
+  --accent-primary-soft: #e6f2ef;
 
   /* Workflow Status Semantics (WCAG AA) */
-  --status-neutral-bg: #f3f4f6;
-  --status-neutral-ink: #374151;
-  --status-neutral-border: #d1d5db;
+  --status-neutral-bg: #eaece6;
+  --status-neutral-ink: #38423f;
+  --status-neutral-border: #c9cfc4;
 
-  --status-info-bg: #eff6ff;
-  --status-info-ink: #1d4ed8;
-  --status-info-border: #bfdbfe;
+  --status-info-bg: #e6f2ef;
+  --status-info-ink: #0f5c4d;
+  --status-info-border: #a7d4c9;
 
   --status-success-bg: #ecfdf5;
   --status-success-ink: #047857;
@@ -64,50 +64,50 @@
   --space-6: 1.5rem;
   --row-height-dense: 2.375rem; /* 38px */
 
-  /* Border Radius */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  /* Border Radius Hierarchy (badges < inputs/buttons < panels) */
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
 
   /* Elevation (restraint: crisp structural elevation only for overlays) */
-  --shadow-overlay: 0 8px 24px -4px rgba(17, 24, 39, 0.12), 0 2px 6px -1px rgba(17, 24, 39, 0.06);
+  --shadow-overlay: 0 8px 24px -4px rgba(20, 26, 24, 0.14), 0 2px 6px -1px rgba(20, 26, 24, 0.06);
 
   /* Focus Ring */
-  --focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px #1d4ed8;
+  --focus-ring: 0 0 0 2px #fcfdfb, 0 0 0 4px #0f5c4d;
 }
 
 [data-theme='dark'] {
   color-scheme: dark;
 
   /* Core Surfaces & Canvas */
-  --bg-canvas: #0b1120;
-  --bg-surface: #111827;
-  --bg-surface-subtle: #1e293b;
-  --bg-surface-hover: #263244;
+  --bg-canvas: #0c1110;
+  --bg-surface: #131b18;
+  --bg-surface-subtle: #1b2622;
+  --bg-surface-hover: #22302b;
 
   /* Typography Ink */
-  --ink-primary: #f8fafc;
-  --ink-muted: #94a3b8;
-  --ink-subtle: #64748b;
-  --ink-on-accent: #ffffff;
+  --ink-primary: #f1f5f3;
+  --ink-muted: #93a39d;
+  --ink-subtle: #697a74;
+  --ink-on-accent: #071915;
 
   /* Structural Borders */
-  --border-hairline: #263244;
-  --border-strong: #334155;
+  --border-hairline: #25332e;
+  --border-strong: #354740;
 
   /* Primary Operational Accent */
-  --accent-primary: #3b82f6;
-  --accent-primary-hover: #60a5fa;
-  --accent-primary-soft: rgba(59, 130, 246, 0.16);
+  --accent-primary: #14b8a6;
+  --accent-primary-hover: #2dd4bf;
+  --accent-primary-soft: rgba(20, 184, 166, 0.16);
 
   /* Workflow Status Semantics */
-  --status-neutral-bg: #1e293b;
-  --status-neutral-ink: #cbd5e1;
-  --status-neutral-border: #334155;
+  --status-neutral-bg: #1b2622;
+  --status-neutral-ink: #cbd5d1;
+  --status-neutral-border: #354740;
 
-  --status-info-bg: rgba(59, 130, 246, 0.16);
-  --status-info-ink: #93c5fd;
-  --status-info-border: rgba(59, 130, 246, 0.35);
+  --status-info-bg: rgba(20, 184, 166, 0.16);
+  --status-info-ink: #5eead4;
+  --status-info-border: rgba(20, 184, 166, 0.35);
 
   --status-success-bg: rgba(16, 185, 129, 0.16);
   --status-success-ink: #6ee7b7;
@@ -122,7 +122,7 @@
   --status-danger-border: rgba(239, 68, 68, 0.35);
 
   --shadow-overlay: 0 8px 24px -4px rgba(0, 0, 0, 0.45), 0 2px 6px -1px rgba(0, 0, 0, 0.3);
-  --focus-ring: 0 0 0 2px #0b1120, 0 0 0 4px #60a5fa;
+  --focus-ring: 0 0 0 2px #0c1110, 0 0 0 4px #2dd4bf;
 }
 
 @layer base {
