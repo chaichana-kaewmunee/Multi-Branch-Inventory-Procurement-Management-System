@@ -13,6 +13,8 @@ interface BalanceRow {
   sku: string;
   productName: string;
   quantity: string;
+  reservedQuantity?: string;
+  availableQuantity?: string;
   unitCost: string;
   totalValue: string;
 }
@@ -290,6 +292,20 @@ export function InventoryPage() {
               align: 'right',
               numeric: true,
               render: (r) => <span className="sf-tabular font-mono font-semibold text-[var(--ink-primary)]">{r.quantity}</span>,
+            },
+            {
+              key: 'reservedQuantity',
+              header: 'Reserved',
+              align: 'right',
+              numeric: true,
+              render: (r) => <span className="sf-tabular font-mono text-xs text-[var(--status-warning-ink)]">{r.reservedQuantity ?? '0.000'}</span>,
+            },
+            {
+              key: 'availableQuantity',
+              header: 'Available',
+              align: 'right',
+              numeric: true,
+              render: (r) => <span className="sf-tabular font-mono text-xs font-medium text-[var(--status-success-ink)]">{r.availableQuantity ?? r.quantity}</span>,
             },
             {
               key: 'unitCost',

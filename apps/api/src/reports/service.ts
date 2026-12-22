@@ -153,6 +153,8 @@ export async function getInventoryValuation(
       sku: schema.products.sku,
       productName: schema.products.name,
       quantity: schema.stockBalances.quantity,
+      reservedQuantity: schema.stockBalances.reservedQuantity,
+      availableQuantity: sql<string>`(${schema.stockBalances.quantity} - ${schema.stockBalances.reservedQuantity})::text`,
       unitCost: sql<string>`ROUND(COALESCE(${schema.stockBalances.unitCost}, ${schema.products.unitCost}), 2)::text`,
       totalValue: sql<string>`ROUND(
         ${schema.stockBalances.quantity}

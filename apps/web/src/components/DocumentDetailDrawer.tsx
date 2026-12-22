@@ -125,11 +125,13 @@ export function DocumentDetailDrawer({ open, onClose, title, endpoint }: Documen
                       const secondary =
                         item.unitCost !== undefined
                           ? String(item.unitCost)
-                          : item.variance !== undefined
-                            ? String(item.variance)
-                            : item.damagedQuantity !== undefined
-                              ? `dmg: ${String(item.damagedQuantity)}`
-                              : '—';
+                          : item.estimatedUnitCost !== undefined
+                            ? String(item.estimatedUnitCost)
+                            : item.variance !== undefined
+                              ? String(item.variance)
+                              : item.damagedQuantity !== undefined
+                                ? `dmg: ${String(item.damagedQuantity)}`
+                                : '—';
                       return (
                         <tr key={String(item.id ?? idx)} className="hover:bg-[var(--bg-surface-hover)]">
                           <td className="px-3 py-2 font-mono text-[var(--ink-primary)]">{prodLabel}</td>

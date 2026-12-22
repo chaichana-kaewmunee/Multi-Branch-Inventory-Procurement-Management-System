@@ -46,6 +46,7 @@ export function PurchaseOrdersPage() {
   const [prError, setPrError] = useState<string | null>(null);
   const [convertPrId, setConvertPrId] = useState<string | null>(null);
   const [convertSupplierId, setConvertSupplierId] = useState('');
+  const [selectedPrId, setSelectedPrId] = useState<string | null>(null);
   const [editingPoId, setEditingPoId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmOp, setConfirmOp] = useState<{ po: PurchaseOrderRow; action: 'submit' | 'approve' | 'cancel' } | null>(null);
@@ -409,6 +410,7 @@ export function PurchaseOrdersPage() {
         <DataTable
           rows={prs.data?.items ?? []}
           rowKey={(pr) => pr.id}
+          onRowClick={(pr) => setSelectedPrId(pr.id)}
           loading={prs.isLoading}
           error={prs.isError ? prs.error.message : null}
           onRetry={() => void prs.refetch()}
@@ -433,7 +435,7 @@ export function PurchaseOrdersPage() {
               header: t('actions'),
               align: 'right',
               render: (pr) => (
-                <div className="inline-flex gap-1.5">
+                <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
                   {pr.status === 'draft' && (
                     <Button size="sm" variant="secondary" onClick={() => prAction.mutate({ id: pr.id, op: 'submit' })}>
                       Submit
@@ -713,6 +715,13 @@ export function PurchaseOrdersPage() {
         onClose={() => setSelectedId(null)}
         title={t('navPurchaseOrders')}
         endpoint={selectedId ? `/api/v1/purchase-orders/${selectedId}` : null}
+      />
+
+      <DocumentDetailDrawer
+        open={selectedPrId !== null}
+        onClose={() => setSelectedPrId(null)}
+        title="Purchase Requisition (PR)"
+        endpoint={selectedPrId ? `/api/v1/purchase-requisitions/${selectedPrId}` : null}
       />
 
       <ConfirmDialog

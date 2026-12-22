@@ -18,6 +18,17 @@ interface BranchRow {
   name: string;
 }
 
+interface ProductOption {
+  id: string;
+  sku: string;
+  name: string;
+}
+
+interface SupplierOption {
+  id: string;
+  name: string;
+}
+
 interface ValuationRow {
   warehouseId: string;
   warehouseCode: string;
@@ -84,6 +95,8 @@ export function ReportsPage() {
   const [tab, setTab] = useState<ReportTab>('valuation');
   const [warehouseId, setWarehouseId] = useState('');
   const [branchId, setBranchId] = useState('');
+  const [productId, setProductId] = useState('');
+  const [supplierId, setSupplierId] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [asOfDate, setAsOfDate] = useState('');
@@ -101,11 +114,26 @@ export function ReportsPage() {
     enabled: tab === 'valuation',
   });
 
+  const products = useQuery({
+    queryKey: ['products-all'],
+    queryFn: () => apiRequest<{ items: ProductOption[] }>('/api/v1/products?limit=100'),
+    enabled: tab === 'movements',
+  });
+
+  const suppliers = useQuery({
+    queryKey: ['suppliers'],
+    queryFn: () => apiRequest<{ items: SupplierOption[] } | SupplierOption[]>('/api/v1/suppliers'),
+    enabled: tab === 'purchases',
+  });
+  const supplierList = Array.isArray(suppliers.data) ? suppliers.data : (suppliers.data?.items ?? []);
+
   const params = new URLSearchParams();
   params.set('page', String(page));
   params.set('limit', '20');
   if (warehouseId && tab !== 'purchases') params.set('warehouseId', warehouseId);
   if (branchId && tab === 'valuation') params.set('branchId', branchId);
+  if (productId && tab === 'movements') params.set('productId', productId);
+  if (supplierId && tab === 'purchases') params.set('supplierId', supplierId);
   if ((tab === 'movements' || tab === 'purchases') && fromDate) {
     params.set('from', new Date(fromDate).toISOString());
   }
@@ -121,7 +149,7 @@ export function ReportsPage() {
 
   const reportUrl = `${TAB_PATH[tab]}?${params.toString()}`;
   const report = useQuery({
-    queryKey: ['report', tab, warehouseId, branchId, fromDate, toDate, asOfDate, threshold, page],
+    queryKey: ['report', tab, warehouseId, branchId, productId, supplierId, fromDate, toDate, asOfDate, threshold, page],
     queryFn: () =>
       apiRequest<{
         items: Array<Record<string, unknown>>;
@@ -194,6 +222,42 @@ export function ReportsPage() {
               {(branches.data ?? []).map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.code} — {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {tab === 'movements' && (
+            <select
+              aria-label={t('product')}
+              value={productId}
+              onChange={(e) => {
+                setProductId(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+            >
+              <option value="">{t('all')} — {t('product')}</option>
+              {(products.data?.items ?? []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.sku} — {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {tab === 'purchases' && (
+            <select
+              aria-label={t('navSuppliers')}
+              value={supplierId}
+              onChange={(e) => {
+                setSupplierId(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+            >
+              <option value="">{t('all')} — {t('navSuppliers')}</option>
+              {supplierList.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
                 </option>
               ))}
             </select>
