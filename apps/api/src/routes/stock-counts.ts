@@ -80,7 +80,7 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return g.body;
     }
     const branchId = await resolveEntityBranch('stock_count', g.orgId, params.id);
-    if (branchId && !g.branchIds.has(branchId)) {
+    if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
       set.status = 403;
       return errorBody('FORBIDDEN', 'Branch out of scope');
     }
@@ -90,7 +90,7 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return errorBody(r.error.code, r.error.message);
     }
     return { success: true, data: r.value };
-  })
+  }, { params: t.Object({ id: uuid }) })
   .post(
     '/',
     async ({ body, request, set }) => {
@@ -100,7 +100,7 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
         return g.body;
       }
       const branchId = await resolveWarehouseBranch(g.orgId, body.warehouseId);
-      if (branchId && !g.branchIds.has(branchId)) {
+      if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
         set.status = 403;
         return errorBody('FORBIDDEN', 'Branch out of scope');
       }
@@ -128,7 +128,7 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('stock_count', g.orgId, params.id);
-      if (branchId && !g.branchIds.has(branchId)) {
+      if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
         set.status = 403;
         return errorBody('FORBIDDEN', 'Branch out of scope');
       }
@@ -140,6 +140,7 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return { success: true, data: r.value };
     },
     {
+      params: t.Object({ id: uuid }),
       body: t.Object({
         items: t.Array(
           t.Object({
@@ -158,7 +159,7 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return g.body;
     }
     const branchId = await resolveEntityBranch('stock_count', g.orgId, params.id);
-    if (branchId && !g.branchIds.has(branchId)) {
+    if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
       set.status = 403;
       return errorBody('FORBIDDEN', 'Branch out of scope');
     }
@@ -180,7 +181,7 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return errorBody(r.error.code, r.error.message);
     }
     return { success: true, data: r.value };
-  })
+  }, { params: t.Object({ id: uuid }) })
   .post('/:id/reconcile', async ({ params, request, set }) => {
     const g = await gate(request, 'count.reconcile');
     if (!g.ok) {
@@ -188,7 +189,7 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return g.body;
     }
     const branchId = await resolveEntityBranch('stock_count', g.orgId, params.id);
-    if (branchId && !g.branchIds.has(branchId)) {
+    if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
       set.status = 403;
       return errorBody('FORBIDDEN', 'Branch out of scope');
     }
@@ -210,7 +211,7 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return errorBody(r.error.code, r.error.message);
     }
     return { success: true, data: r.value };
-  })
+  }, { params: t.Object({ id: uuid }) })
   .post('/:id/cancel', async ({ params, request, set }) => {
     const g = await gate(request, 'count.create');
     if (!g.ok) {
@@ -218,7 +219,7 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return g.body;
     }
     const branchId = await resolveEntityBranch('stock_count', g.orgId, params.id);
-    if (branchId && !g.branchIds.has(branchId)) {
+    if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
       set.status = 403;
       return errorBody('FORBIDDEN', 'Branch out of scope');
     }
@@ -240,4 +241,4 @@ export const stockCountRoutes = new Elysia({ prefix: '/api/v1/stock-counts' })
       return errorBody(r.error.code, r.error.message);
     }
     return { success: true, data: r.value };
-  });
+  }, { params: t.Object({ id: uuid }) });

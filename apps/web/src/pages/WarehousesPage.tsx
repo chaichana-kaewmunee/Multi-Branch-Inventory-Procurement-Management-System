@@ -24,7 +24,13 @@ export function WarehousesPage() {
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
 
+  const [tab, setTab] = useState<'warehouses' | 'branches'>('warehouses');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [branchDrawerOpen, setBranchDrawerOpen] = useState(false);
+  const [editingBranch, setEditingBranch] = useState<BranchRow | null>(null);
+  const [branchCode, setBranchCode] = useState('');
+  const [branchName, setBranchName] = useState('');
+  const [branchError, setBranchError] = useState<string | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<WarehouseRow | null>(null);
   const [branchId, setBranchId] = useState('');
   const [code, setCode] = useState('');
@@ -76,6 +82,40 @@ export function WarehousesPage() {
     },
   });
 
+  const saveBranch = useMutation({
+    mutationFn: () => {
+      if (editingBranch) {
+        return apiRequest(`/api/v1/branches/${editingBranch.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ code: branchCode.trim(), name: branchName.trim() }),
+        });
+      }
+      return apiRequest('/api/v1/branches', {
+        method: 'POST',
+        body: JSON.stringify({ code: branchCode.trim(), name: branchName.trim() }),
+      });
+    },
+    onSuccess: () => {
+      setBranchError(null);
+      setBranchDrawerOpen(false);
+      setEditingBranch(null);
+      pushToast(editingBranch ? 'Branch updated' : 'Branch created', 'success');
+      void qc.invalidateQueries({ queryKey: ['branches'] });
+    },
+    onError: (err) => {
+      setBranchError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+    },
+  });
+
+  function handleBranchSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!branchCode.trim() || !branchName.trim()) {
+      setBranchError('Branch code and name are required');
+      return;
+    }
+    saveBranch.mutate();
+  }
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!code.trim() || !name.trim()) {
@@ -88,74 +128,151 @@ export function WarehousesPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navWarehouses')}</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navWarehouses')}</h1>
+          <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setTab('warehouses')}
+              className={`rounded-[var(--radius-sm)] px-2.5 py-1 font-medium ${tab === 'warehouses' ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]' : 'text-[var(--ink-muted)]'}`}
+            >
+              Warehouses
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('branches')}
+              className={`rounded-[var(--radius-sm)] px-2.5 py-1 font-medium ${tab === 'branches' ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]' : 'text-[var(--ink-muted)]'}`}
+            >
+              Branches
+            </button>
+          </div>
+        </div>
         <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() =>
-              downloadCsv(
-                `warehouses-${new Date().toISOString().slice(0, 10)}.csv`,
-                ['code', 'name', 'active'],
-                (warehouses.data ?? []).map((w) => [w.code, w.name, w.isActive ? 'active' : 'inactive']),
-              )
-            }
-            disabled={(warehouses.data ?? []).length === 0}
-          >
-            Export CSV
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => {
-              setBranchId(branches.data?.[0]?.id ?? '');
-              setCode('');
-              setName('');
-              setFormError(null);
-              setDrawerOpen(true);
-            }}
-          >
-            + New Warehouse
-          </Button>
+          {tab === 'warehouses' ? (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  downloadCsv(
+                    `warehouses-${new Date().toISOString().slice(0, 10)}.csv`,
+                    ['code', 'name', 'active'],
+                    (warehouses.data ?? []).map((w) => [w.code, w.name, w.isActive ? 'active' : 'inactive']),
+                  )
+                }
+                disabled={(warehouses.data ?? []).length === 0}
+              >
+                Export CSV
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setBranchId(branches.data?.[0]?.id ?? '');
+                  setCode('');
+                  setName('');
+                  setFormError(null);
+                  setDrawerOpen(true);
+                }}
+              >
+                + New Warehouse
+              </Button>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditingBranch(null);
+                setBranchCode('');
+                setBranchName('');
+                setBranchError(null);
+                setBranchDrawerOpen(true);
+              }}
+            >
+              + New Branch
+            </Button>
+          )}
         </div>
       </div>
 
-      <DataTable
-        rows={warehouses.data ?? []}
-        rowKey={(w) => w.id}
-        loading={warehouses.isLoading}
-        error={warehouses.isError ? warehouses.error.message : null}
-        onRetry={() => void warehouses.refetch()}
-        columns={[
-          {
-            key: 'code',
-            header: 'Code',
-            render: (w) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{w.code}</span>,
-          },
-          {
-            key: 'name',
-            header: t('warehouse'),
-            render: (w) => <span className="font-medium text-[var(--ink-primary)]">{w.name}</span>,
-          },
-          {
-            key: 'status',
-            header: t('status'),
-            render: (w) => <Badge variant={w.isActive ? 'success' : 'neutral'}>{w.isActive ? 'active' : 'inactive'}</Badge>,
-          },
-          {
-            key: 'actions',
-            header: t('actions'),
-            align: 'right',
-            render: (w) =>
-              w.isActive ? (
-                <Button size="sm" variant="danger" onClick={() => setDeactivateTarget(w)}>
-                  Deactivate
+      {tab === 'warehouses' ? (
+        <DataTable
+          rows={warehouses.data ?? []}
+          rowKey={(w) => w.id}
+          loading={warehouses.isLoading}
+          error={warehouses.isError ? warehouses.error.message : null}
+          onRetry={() => void warehouses.refetch()}
+          columns={[
+            {
+              key: 'code',
+              header: 'Code',
+              render: (w) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{w.code}</span>,
+            },
+            {
+              key: 'name',
+              header: t('warehouse'),
+              render: (w) => <span className="font-medium text-[var(--ink-primary)]">{w.name}</span>,
+            },
+            {
+              key: 'status',
+              header: t('status'),
+              render: (w) => <Badge variant={w.isActive ? 'success' : 'neutral'}>{w.isActive ? 'active' : 'inactive'}</Badge>,
+            },
+            {
+              key: 'actions',
+              header: t('actions'),
+              align: 'right',
+              render: (w) =>
+                w.isActive ? (
+                  <Button size="sm" variant="danger" onClick={() => setDeactivateTarget(w)}>
+                    Deactivate
+                  </Button>
+                ) : (
+                  <span className="text-xs text-[var(--ink-subtle)]">—</span>
+                ),
+            },
+          ]}
+        />
+      ) : (
+        <DataTable
+          rows={branches.data ?? []}
+          rowKey={(b) => b.id}
+          loading={branches.isLoading}
+          error={branches.isError ? branches.error.message : null}
+          onRetry={() => void branches.refetch()}
+          columns={[
+            {
+              key: 'code',
+              header: 'Code',
+              render: (b) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{b.code}</span>,
+            },
+            {
+              key: 'name',
+              header: 'Branch Name',
+              render: (b) => <span className="font-medium text-[var(--ink-primary)]">{b.name}</span>,
+            },
+            {
+              key: 'actions',
+              header: t('actions'),
+              align: 'right',
+              render: (b) => (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setEditingBranch(b);
+                    setBranchCode(b.code);
+                    setBranchName(b.name);
+                    setBranchError(null);
+                    setBranchDrawerOpen(true);
+                  }}
+                >
+                  Edit
                 </Button>
-              ) : (
-                <span className="text-xs text-[var(--ink-subtle)]">—</span>
               ),
-          },
-        ]}
-      />
+            },
+          ]}
+        />
+      )}
 
       <Drawer
         open={drawerOpen}
@@ -202,6 +319,45 @@ export function WarehousesPage() {
               className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
             >
               {formError}
+            </div>
+          )}
+        </form>
+      </Drawer>
+
+      <Drawer
+        open={branchDrawerOpen}
+        onClose={() => setBranchDrawerOpen(false)}
+        title={editingBranch ? 'Edit Branch' : 'New Branch'}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setBranchDrawerOpen(false)}>
+              {t('cancel')}
+            </Button>
+            <Button type="submit" form="branch-form" loading={saveBranch.isPending}>
+              {editingBranch ? 'Save Changes' : 'Create'}
+            </Button>
+          </div>
+        }
+      >
+        <form id="branch-form" onSubmit={handleBranchSubmit} className="space-y-4">
+          <Input
+            label="Code *"
+            value={branchCode}
+            onChange={(e) => setBranchCode(e.target.value)}
+            placeholder="BKK-01"
+          />
+          <Input
+            label="Branch Name *"
+            value={branchName}
+            onChange={(e) => setBranchName(e.target.value)}
+            placeholder="Bangkok Main Branch"
+          />
+          {branchError && (
+            <div
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
+            >
+              {branchError}
             </div>
           )}
         </form>

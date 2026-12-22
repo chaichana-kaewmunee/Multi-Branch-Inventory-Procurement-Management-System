@@ -42,6 +42,13 @@ async function gate(request: Request, permission: string, branchId?: string) {
 
 const uuid = t.String({ format: 'uuid' });
 const idParams = t.Object({ id: uuid });
+const unitDimension = t.Union([
+  t.Literal('unit'),
+  t.Literal('weight'),
+  t.Literal('volume'),
+  t.Literal('length'),
+  t.Literal('time'),
+]);
 const listQuery = t.Object({
   page: t.Optional(t.Numeric({ minimum: 1 })),
   limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100 })),
@@ -229,6 +236,107 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
       .where(eq(schema.productUnits.organizationId, g.orgId));
     return { success: true, data: items };
   })
+  .post(
+    '/units',
+    async ({ body, request, set }) => {
+      const g = await gate(request, 'product.create');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await catalog.createUnit(g.orgId, g.userId, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      set.status = 201;
+      return { success: true, data: r.value };
+    },
+    {
+      body: t.Object({
+        name: t.String({ minLength: 1, maxLength: 100 }),
+        dimension: unitDimension,
+      }),
+    },
+  )
+  .patch(
+    '/units/:id',
+    async ({ params, body, request, set }) => {
+      const g = await gate(request, 'product.update');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await catalog.updateUnit(g.orgId, g.userId, params.id, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    {
+      params: idParams,
+      body: t.Object({
+        name: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
+        dimension: t.Optional(unitDimension),
+      }),
+    },
+  )
+  .get('/categories', async ({ request, set }) => {
+    const g = await gate(request, 'product.read');
+    if (!g.ok) {
+      set.status = g.status;
+      return g.body;
+    }
+    const items = await catalog.listCategories(g.orgId);
+    return { success: true, data: items };
+  })
+  .post(
+    '/categories',
+    async ({ body, request, set }) => {
+      const g = await gate(request, 'product.create');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await catalog.createCategory(g.orgId, g.userId, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      set.status = 201;
+      return { success: true, data: r.value };
+    },
+    {
+      body: t.Object({
+        name: t.String({ minLength: 1, maxLength: 200 }),
+        parentId: t.Optional(uuid),
+      }),
+    },
+  )
+  .patch(
+    '/categories/:id',
+    async ({ params, body, request, set }) => {
+      const g = await gate(request, 'product.update');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await catalog.updateCategory(g.orgId, g.userId, params.id, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    {
+      params: idParams,
+      body: t.Object({
+        name: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
+        parentId: t.Optional(t.Union([uuid, t.Null()])),
+      }),
+    },
+  )
   .get('/branches', async ({ request, set }) => {
     const g = await gate(request, 'warehouse.read');
     if (!g.ok) {
@@ -245,4 +353,54 @@ export const catalogRoutes = new Elysia({ prefix: '/api/v1' })
       .where(eq(schema.branches.organizationId, g.orgId));
     const data = g.isOrgWide ? items : items.filter((b) => g.branchIds.has(b.id));
     return { success: true, data };
-  });
+  })
+  .post(
+    '/branches',
+    async ({ body, request, set }) => {
+      const g = await gate(request, 'branch.manage');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const r = await catalog.createBranch(g.orgId, g.userId, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      set.status = 201;
+      return { success: true, data: r.value };
+    },
+    {
+      body: t.Object({
+        code: t.String({ minLength: 1, maxLength: 20 }),
+        name: t.String({ minLength: 1, maxLength: 200 }),
+      }),
+    },
+  )
+  .patch(
+    '/branches/:id',
+    async ({ params, body, request, set }) => {
+      const g = await gate(request, 'branch.manage');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      if (!g.isOrgWide && !g.branchIds.has(params.id)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const r = await catalog.updateBranch(g.orgId, g.userId, params.id, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    {
+      params: idParams,
+      body: t.Object({
+        code: t.Optional(t.String({ minLength: 1, maxLength: 20 })),
+        name: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
+      }),
+    },
+  );

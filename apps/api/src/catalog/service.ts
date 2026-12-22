@@ -3,8 +3,9 @@
  * active organization, so a foreign id behaves like a missing one (SEC-01/02).
  * Products are soft-deactivated (ODR-20); a product or warehouse holding stock cannot be.
  */
-import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '@stockflow/database';
+import type { UnitDimension } from '@stockflow/shared';
 import { AuditService } from '../inventory/audit.js';
 import { fail, ok, type Result, type ServiceError } from '../shared/result.js';
 
@@ -377,4 +378,280 @@ export async function deactivateWarehouse(
     );
     return ok(row!);
   });
+}
+
+/* ---------------------------- branches ---------------------------- */
+
+export type BranchRow = typeof schema.branches.$inferSelect;
+export type CategoryRow = typeof schema.productCategories.$inferSelect;
+export type UnitRow = typeof schema.productUnits.$inferSelect;
+
+export async function createBranch(
+  orgId: string,
+  userId: string,
+  input: { code: string; name: string },
+): Promise<Result<BranchRow>> {
+  try {
+    return ok(
+      await getDb().transaction(async (tx) => {
+        const [row] = await tx
+          .insert(schema.branches)
+          .values({
+            organizationId: orgId,
+            code: input.code.trim(),
+            name: input.name.trim(),
+          })
+          .returning();
+        await audit.log(
+          {
+            organizationId: orgId,
+            userId,
+            action: 'BRANCH_CREATED',
+            entityType: 'branch',
+            entityId: row!.id,
+            metadata: { code: row!.code, name: row!.name },
+          },
+          tx,
+        );
+        return row!;
+      }),
+    );
+  } catch (err) {
+    if (isUniqueViolation(err)) return fail(409, 'CONFLICT', 'Branch code already exists');
+    throw err;
+  }
+}
+
+export async function updateBranch(
+  orgId: string,
+  userId: string,
+  id: string,
+  patch: { code?: string; name?: string },
+): Promise<Result<BranchRow>> {
+  const sets: { code?: string; name?: string } = {};
+  if (patch.code !== undefined) sets.code = patch.code.trim();
+  if (patch.name !== undefined) sets.name = patch.name.trim();
+  if (Object.keys(sets).length === 0) {
+    const [existing] = await getDb()
+      .select()
+      .from(schema.branches)
+      .where(and(eq(schema.branches.organizationId, orgId), eq(schema.branches.id, id)))
+      .limit(1);
+    return existing ? ok(existing) : fail(404, 'NOT_FOUND', 'Branch not found');
+  }
+
+  try {
+    const row = await getDb().transaction(async (tx) => {
+      const [updated] = await tx
+        .update(schema.branches)
+        .set(sets)
+        .where(and(eq(schema.branches.organizationId, orgId), eq(schema.branches.id, id)))
+        .returning();
+      if (updated) {
+        await audit.log(
+          {
+            organizationId: orgId,
+            userId,
+            action: 'BRANCH_UPDATED',
+            entityType: 'branch',
+            entityId: id,
+            metadata: { fields: Object.keys(sets) },
+          },
+          tx,
+        );
+      }
+      return updated;
+    });
+    return row ? ok(row) : fail(404, 'NOT_FOUND', 'Branch not found');
+  } catch (err) {
+    if (isUniqueViolation(err)) return fail(409, 'CONFLICT', 'Branch code already exists');
+    throw err;
+  }
+}
+
+/* ---------------------------- categories ---------------------------- */
+
+export async function listCategories(orgId: string): Promise<CategoryRow[]> {
+  return getDb()
+    .select()
+    .from(schema.productCategories)
+    .where(eq(schema.productCategories.organizationId, orgId))
+    .orderBy(asc(schema.productCategories.name));
+}
+
+export async function createCategory(
+  orgId: string,
+  userId: string,
+  input: { name: string; parentId?: string },
+): Promise<Result<CategoryRow>> {
+  if (input.parentId && !(await categoryInOrg(orgId, input.parentId))) {
+    return fail(422, 'VALIDATION_ERROR', 'Parent category not found in organization');
+  }
+  try {
+    return ok(
+      await getDb().transaction(async (tx) => {
+        const [row] = await tx
+          .insert(schema.productCategories)
+          .values({
+            organizationId: orgId,
+            name: input.name.trim(),
+            parentId: input.parentId ?? null,
+          })
+          .returning();
+        await audit.log(
+          {
+            organizationId: orgId,
+            userId,
+            action: 'CATEGORY_CREATED',
+            entityType: 'product_category',
+            entityId: row!.id,
+            metadata: { name: row!.name },
+          },
+          tx,
+        );
+        return row!;
+      }),
+    );
+  } catch (err) {
+    if (isUniqueViolation(err)) return fail(409, 'CONFLICT', 'Category name already exists');
+    throw err;
+  }
+}
+
+export async function updateCategory(
+  orgId: string,
+  userId: string,
+  id: string,
+  patch: { name?: string; parentId?: string | null },
+): Promise<Result<CategoryRow>> {
+  if (patch.parentId === id) {
+    return fail(422, 'VALIDATION_ERROR', 'Category cannot be its own parent');
+  }
+  if (patch.parentId && !(await categoryInOrg(orgId, patch.parentId))) {
+    return fail(422, 'VALIDATION_ERROR', 'Parent category not found in organization');
+  }
+  const sets: { name?: string; parentId?: string | null } = {};
+  if (patch.name !== undefined) sets.name = patch.name.trim();
+  if (patch.parentId !== undefined) sets.parentId = patch.parentId;
+  if (Object.keys(sets).length === 0) {
+    const [existing] = await getDb()
+      .select()
+      .from(schema.productCategories)
+      .where(and(eq(schema.productCategories.organizationId, orgId), eq(schema.productCategories.id, id)))
+      .limit(1);
+    return existing ? ok(existing) : fail(404, 'NOT_FOUND', 'Category not found');
+  }
+
+  try {
+    const row = await getDb().transaction(async (tx) => {
+      const [updated] = await tx
+        .update(schema.productCategories)
+        .set(sets)
+        .where(and(eq(schema.productCategories.organizationId, orgId), eq(schema.productCategories.id, id)))
+        .returning();
+      if (updated) {
+        await audit.log(
+          {
+            organizationId: orgId,
+            userId,
+            action: 'CATEGORY_UPDATED',
+            entityType: 'product_category',
+            entityId: id,
+            metadata: { fields: Object.keys(sets) },
+          },
+          tx,
+        );
+      }
+      return updated;
+    });
+    return row ? ok(row) : fail(404, 'NOT_FOUND', 'Category not found');
+  } catch (err) {
+    if (isUniqueViolation(err)) return fail(409, 'CONFLICT', 'Category name already exists');
+    throw err;
+  }
+}
+
+/* ---------------------------- units ---------------------------- */
+
+export async function createUnit(
+  orgId: string,
+  userId: string,
+  input: { name: string; dimension: UnitDimension },
+): Promise<Result<UnitRow>> {
+  try {
+    return ok(
+      await getDb().transaction(async (tx) => {
+        const [row] = await tx
+          .insert(schema.productUnits)
+          .values({
+            organizationId: orgId,
+            name: input.name.trim(),
+            dimension: input.dimension,
+          })
+          .returning();
+        await audit.log(
+          {
+            organizationId: orgId,
+            userId,
+            action: 'UNIT_CREATED',
+            entityType: 'product_unit',
+            entityId: row!.id,
+            metadata: { name: row!.name, dimension: row!.dimension },
+          },
+          tx,
+        );
+        return row!;
+      }),
+    );
+  } catch (err) {
+    if (isUniqueViolation(err)) return fail(409, 'CONFLICT', 'Unit name already exists');
+    throw err;
+  }
+}
+
+export async function updateUnit(
+  orgId: string,
+  userId: string,
+  id: string,
+  patch: { name?: string; dimension?: UnitDimension },
+): Promise<Result<UnitRow>> {
+  const sets: { name?: string; dimension?: UnitDimension } = {};
+  if (patch.name !== undefined) sets.name = patch.name.trim();
+  if (patch.dimension !== undefined) sets.dimension = patch.dimension;
+  if (Object.keys(sets).length === 0) {
+    const [existing] = await getDb()
+      .select()
+      .from(schema.productUnits)
+      .where(and(eq(schema.productUnits.organizationId, orgId), eq(schema.productUnits.id, id)))
+      .limit(1);
+    return existing ? ok(existing) : fail(404, 'NOT_FOUND', 'Unit not found');
+  }
+
+  try {
+    const row = await getDb().transaction(async (tx) => {
+      const [updated] = await tx
+        .update(schema.productUnits)
+        .set(sets)
+        .where(and(eq(schema.productUnits.organizationId, orgId), eq(schema.productUnits.id, id)))
+        .returning();
+      if (updated) {
+        await audit.log(
+          {
+            organizationId: orgId,
+            userId,
+            action: 'UNIT_UPDATED',
+            entityType: 'product_unit',
+            entityId: id,
+            metadata: { fields: Object.keys(sets) },
+          },
+          tx,
+        );
+      }
+      return updated;
+    });
+    return row ? ok(row) : fail(404, 'NOT_FOUND', 'Unit not found');
+  } catch (err) {
+    if (isUniqueViolation(err)) return fail(409, 'CONFLICT', 'Unit name already exists');
+    throw err;
+  }
 }

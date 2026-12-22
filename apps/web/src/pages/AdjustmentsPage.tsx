@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { DocumentDetailDrawer } from '../components/DocumentDetailDrawer';
 import {
   Badge,
   Button,
@@ -31,6 +32,7 @@ export function AdjustmentsPage() {
   const pushToast = useToastStore((s) => s.push);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [postTarget, setPostTarget] = useState<CreatedAdjustment | null>(null);
   const [warehouseId, setWarehouseId] = useState('');
   const [adjItems, setAdjItems] = useState<Array<{ productId: string; quantityChange: string }>>([
@@ -135,6 +137,7 @@ export function AdjustmentsPage() {
       <DataTable
         rows={recent}
         rowKey={(r) => r.id}
+        onRowClick={(r) => setSelectedId(r.id)}
         loading={adjustments.isLoading}
         error={adjustments.isError ? adjustments.error.message : null}
         onRetry={() => void adjustments.refetch()}
@@ -164,9 +167,11 @@ export function AdjustmentsPage() {
             align: 'right',
             render: (r) =>
               r.status !== 'posted' ? (
-                <Button size="sm" variant="primary" onClick={() => setPostTarget(r)}>
-                  Post
-                </Button>
+                <div className="inline-flex" onClick={(e) => e.stopPropagation()}>
+                  <Button size="sm" variant="primary" onClick={() => setPostTarget(r)}>
+                    Post
+                  </Button>
+                </div>
               ) : (
                 <span className="text-xs text-[var(--ink-subtle)]">—</span>
               ),
@@ -264,6 +269,13 @@ export function AdjustmentsPage() {
           )}
         </form>
       </Drawer>
+
+      <DocumentDetailDrawer
+        open={selectedId !== null}
+        onClose={() => setSelectedId(null)}
+        title={t('navAdjustments')}
+        endpoint={selectedId ? `/api/v1/adjustments/${selectedId}` : null}
+      />
 
       <ConfirmDialog
         open={postTarget !== null}

@@ -20,6 +20,7 @@ function sessionSecret(): string {
 
 export const SESSION_IDLE_MS = 2 * 60 * 60 * 1000;
 export const LOCKOUT_THRESHOLD = 5;
+export const GLOBAL_LOCKOUT_THRESHOLD = 25;
 export const LOCKOUT_MS = 15 * 60 * 1000;
 
 export class AuthError extends Error {
@@ -249,7 +250,18 @@ export async function login(input: {
             },
           })
           .returning({ lockedUntil: schema.authLoginAttempts.lockedUntil });
-        wasLocked = Boolean(attempt?.lockedUntil && attempt.lockedUntil > now);
+        const [globalUpdated] = await db
+          .update(schema.users)
+          .set({
+            failedLoginCount: sql`CASE WHEN ${schema.users.failedLoginCount} + 1 >= ${GLOBAL_LOCKOUT_THRESHOLD} THEN 0 ELSE ${schema.users.failedLoginCount} + 1 END`,
+            lockedUntil: sql`CASE WHEN ${schema.users.failedLoginCount} + 1 >= ${GLOBAL_LOCKOUT_THRESHOLD} THEN NOW() + (${LOCKOUT_MS} * INTERVAL '1 millisecond') ELSE ${schema.users.lockedUntil} END`,
+          })
+          .where(eq(schema.users.id, user.id))
+          .returning({ lockedUntil: schema.users.lockedUntil });
+        wasLocked = Boolean(
+          (attempt?.lockedUntil && attempt.lockedUntil > now) ||
+            (globalUpdated?.lockedUntil && globalUpdated.lockedUntil > now),
+        );
       } else {
         const [updated] = await db
           .update(schema.users)

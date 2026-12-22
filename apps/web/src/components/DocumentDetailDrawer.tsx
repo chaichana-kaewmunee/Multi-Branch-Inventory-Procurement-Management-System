@@ -21,6 +21,18 @@ interface GenericDocument {
   items?: Array<Record<string, unknown>>;
 }
 
+function normalizeDocument(raw: GenericDocument | undefined): GenericDocument | undefined {
+  if (!raw) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (r.grn && typeof r.grn === 'object') {
+    return { ...(r.grn as GenericDocument), items: Array.isArray(r.items) ? (r.items as Array<Record<string, unknown>>) : [] };
+  }
+  if (r.stockCount && typeof r.stockCount === 'object') {
+    return { ...(r.stockCount as GenericDocument), items: Array.isArray(r.items) ? (r.items as Array<Record<string, unknown>>) : [] };
+  }
+  return raw;
+}
+
 export function DocumentDetailDrawer({ open, onClose, title, endpoint }: DocumentDetailDrawerProps) {
   const detail = useQuery({
     queryKey: ['document-detail', endpoint],
@@ -28,7 +40,7 @@ export function DocumentDetailDrawer({ open, onClose, title, endpoint }: Documen
     enabled: open && Boolean(endpoint),
   });
 
-  const doc = detail.data;
+  const doc = normalizeDocument(detail.data);
   const items = Array.isArray(doc?.items) ? doc.items : [];
 
   return (

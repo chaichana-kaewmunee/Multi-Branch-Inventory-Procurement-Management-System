@@ -24,6 +24,16 @@ export async function sendAccountApprovedEmail(input: ApprovalEmailInput): Promi
   const from = process.env.EMAIL_FROM?.trim() || 'STOCKFLOW <no-reply@stockflow.local>';
 
   if (!apiKey) {
+    if (process.env.NODE_ENV === 'production') {
+      console.warn(
+        JSON.stringify({
+          event: 'email.account_approved.unconfigured',
+          message: 'RESEND_API_KEY is not set; approval email was not sent',
+          timestamp: new Date().toISOString(),
+        }),
+      );
+      return { delivered: false, provider: 'console-fallback' };
+    }
     console.info(
       JSON.stringify({
         event: 'email.account_approved.dev_fallback',

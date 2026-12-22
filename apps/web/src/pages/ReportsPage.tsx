@@ -12,6 +12,12 @@ interface WarehouseRow {
   name: string;
 }
 
+interface BranchRow {
+  id: string;
+  code: string;
+  name: string;
+}
+
 interface ValuationRow {
   warehouseId: string;
   warehouseCode: string;
@@ -77,6 +83,11 @@ export function ReportsPage() {
   const t = useT();
   const [tab, setTab] = useState<ReportTab>('valuation');
   const [warehouseId, setWarehouseId] = useState('');
+  const [branchId, setBranchId] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [asOfDate, setAsOfDate] = useState('');
+  const [threshold, setThreshold] = useState('');
   const [page, setPage] = useState(1);
 
   const warehouses = useQuery({
@@ -84,14 +95,33 @@ export function ReportsPage() {
     queryFn: () => apiRequest<WarehouseRow[]>('/api/v1/warehouses'),
   });
 
+  const branches = useQuery({
+    queryKey: ['branches'],
+    queryFn: () => apiRequest<BranchRow[]>('/api/v1/branches'),
+    enabled: tab === 'valuation',
+  });
+
   const params = new URLSearchParams();
   params.set('page', String(page));
   params.set('limit', '20');
   if (warehouseId && tab !== 'purchases') params.set('warehouseId', warehouseId);
+  if (branchId && tab === 'valuation') params.set('branchId', branchId);
+  if ((tab === 'movements' || tab === 'purchases') && fromDate) {
+    params.set('from', new Date(fromDate).toISOString());
+  }
+  if ((tab === 'movements' || tab === 'purchases') && toDate) {
+    params.set('to', new Date(`${toDate}T23:59:59.999Z`).toISOString());
+  }
+  if (tab === 'aging' && asOfDate) {
+    params.set('asOf', new Date(`${asOfDate}T23:59:59.999Z`).toISOString());
+  }
+  if (tab === 'low-stock' && threshold !== '' && Number(threshold) >= 0) {
+    params.set('threshold', threshold);
+  }
 
   const reportUrl = `${TAB_PATH[tab]}?${params.toString()}`;
   const report = useQuery({
-    queryKey: ['report', tab, warehouseId, page],
+    queryKey: ['report', tab, warehouseId, branchId, fromDate, toDate, asOfDate, threshold, page],
     queryFn: () =>
       apiRequest<{
         items: Array<Record<string, unknown>>;
@@ -149,23 +179,94 @@ export function ReportsPage() {
           </button>
         ))}
 
-        {tab !== 'purchases' && (
-          <select
-            value={warehouseId}
-            onChange={(e) => {
-              setWarehouseId(e.target.value);
-              setPage(1);
-            }}
-            className="ml-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
-          >
-            <option value="">{t('all')} — {t('warehouse')}</option>
-            {(warehouses.data ?? []).map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.code} — {w.name}
-              </option>
-            ))}
-          </select>
-        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {tab === 'valuation' && (
+            <select
+              aria-label="Branch"
+              value={branchId}
+              onChange={(e) => {
+                setBranchId(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+            >
+              <option value="">{t('all')} — Branch</option>
+              {(branches.data ?? []).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.code} — {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {(tab === 'movements' || tab === 'purchases') && (
+            <>
+              <input
+                type="date"
+                aria-label="From date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+              />
+              <input
+                type="date"
+                aria-label="To date"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+              />
+            </>
+          )}
+          {tab === 'aging' && (
+            <input
+              type="date"
+              aria-label="As of date"
+              value={asOfDate}
+              onChange={(e) => {
+                setAsOfDate(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+            />
+          )}
+          {tab === 'low-stock' && (
+            <input
+              type="number"
+              min="0"
+              aria-label="Low stock threshold"
+              placeholder="Threshold (10)"
+              value={threshold}
+              onChange={(e) => {
+                setThreshold(e.target.value);
+                setPage(1);
+              }}
+              className="w-32 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+            />
+          )}
+          {tab !== 'purchases' && (
+            <select
+              aria-label={t('warehouse')}
+              value={warehouseId}
+              onChange={(e) => {
+                setWarehouseId(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+            >
+              <option value="">{t('all')} — {t('warehouse')}</option>
+              {(warehouses.data ?? []).map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.code} — {w.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
 
       {tab === 'valuation' && report.data?.summary && (

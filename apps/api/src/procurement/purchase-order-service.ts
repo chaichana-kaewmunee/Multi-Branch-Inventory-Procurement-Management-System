@@ -87,6 +87,8 @@ function withinScale(value: number, places: number): boolean {
 export type AfterSupplierLockHook = () => Promise<void>;
 
 export const MAX_PURCHASE_ORDER_ITEMS = 100;
+export const MAX_PO_QUANTITY = 9_000_000_000_000;
+export const MAX_PO_UNIT_COST = 900_000_000_000;
 
 export async function createPurchaseOrder(
   orgId: string,
@@ -105,8 +107,14 @@ export async function createPurchaseOrder(
     );
   }
   for (const item of input.items) {
+    if (!Number.isFinite(item.orderedQuantity) || item.orderedQuantity <= 0 || item.orderedQuantity > MAX_PO_QUANTITY) {
+      return fail(422, 'VALIDATION_ERROR', `orderedQuantity must be > 0 and <= ${MAX_PO_QUANTITY}`);
+    }
     if (!withinScale(item.orderedQuantity, 3)) {
       return fail(422, 'VALIDATION_ERROR', 'orderedQuantity allows at most 3 decimal places');
+    }
+    if (!Number.isFinite(item.unitCost) || item.unitCost < 0 || item.unitCost > MAX_PO_UNIT_COST) {
+      return fail(422, 'VALIDATION_ERROR', `unitCost must be >= 0 and <= ${MAX_PO_UNIT_COST}`);
     }
     if (!withinScale(item.unitCost, 4)) {
       return fail(422, 'VALIDATION_ERROR', 'unitCost allows at most 4 decimal places');

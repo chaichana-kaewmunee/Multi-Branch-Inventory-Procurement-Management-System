@@ -29,15 +29,17 @@ describe('rate limiter (SEC-16 support)', () => {
     expect(limiter.hit('a')).toBe(true);
   });
 
-  it('does not evict active windows when full, but admits new keys after expiry', () => {
+  it('evicts the oldest active window when full so new keys are not globally DoSed', () => {
     let now = 0;
     const limiter = createRateLimiter(1, 1000, () => now, 2);
     expect(limiter.hit('a')).toBe(true);
     expect(limiter.hit('b')).toBe(true);
     expect(limiter.hit('a')).toBe(false);
 
+    // Map is full (a, b); admitting 'c' evicts oldest ('a') while keeping 'b'
+    expect(limiter.hit('c')).toBe(true);
+    expect(limiter.hit('b')).toBe(false);
     expect(limiter.hit('c')).toBe(false);
-    expect(limiter.hit('a')).toBe(false);
 
     now = 1000;
     expect(limiter.hit('c')).toBe(true);

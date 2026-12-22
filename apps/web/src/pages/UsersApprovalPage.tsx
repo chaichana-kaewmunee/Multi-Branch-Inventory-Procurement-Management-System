@@ -19,6 +19,7 @@ export function UsersApprovalPage() {
   const pushToast = useToastStore((s) => s.push);
   const [filter, setFilter] = useState<'pending' | 'all'>('pending');
   const [confirmAction, setConfirmAction] = useState<{ user: UserAccount; type: 'approve' | 'reject' | 'unlock' } | null>(null);
+  const [approveBranchIds, setApproveBranchIds] = useState<string[]>([]);
 
   const query = useQuery({
     queryKey: ['admin-users', filter],
@@ -28,9 +29,17 @@ export function UsersApprovalPage() {
       ),
   });
 
+  const branches = useQuery({
+    queryKey: ['branches'],
+    queryFn: () => apiRequest<Array<{ id: string; code: string; name: string }>>('/api/v1/branches'),
+  });
+
   const mutation = useMutation({
-    mutationFn: ({ id, type }: { id: string; type: 'approve' | 'reject' | 'unlock' }) =>
-      apiRequest(`/api/v1/users/${id}/${type}`, { method: 'POST' }),
+    mutationFn: ({ id, type, branchIds }: { id: string; type: 'approve' | 'reject' | 'unlock'; branchIds?: string[] }) =>
+      apiRequest(`/api/v1/users/${id}/${type}`, {
+        method: 'POST',
+        body: type === 'approve' && branchIds && branchIds.length > 0 ? JSON.stringify({ branchIds }) : undefined,
+      }),
     onSuccess: (_data, vars) => {
       const msg =
         vars.type === 'approve'
@@ -119,7 +128,10 @@ export function UsersApprovalPage() {
                   <Button
                     size="sm"
                     variant="primary"
-                    onClick={() => setConfirmAction({ user: row, type: 'approve' })}
+                    onClick={() => {
+                      setApproveBranchIds([]);
+                      setConfirmAction({ user: row, type: 'approve' });
+                    }}
                   >
                     {t('approve')}
                   </Button>
@@ -173,10 +185,37 @@ export function UsersApprovalPage() {
         onCancel={() => setConfirmAction(null)}
         onConfirm={() => {
           if (confirmAction) {
-            mutation.mutate({ id: confirmAction.user.id, type: confirmAction.type });
+            mutation.mutate({
+              id: confirmAction.user.id,
+              type: confirmAction.type,
+              branchIds: confirmAction.type === 'approve' ? approveBranchIds : undefined,
+            });
           }
         }}
-      />
+      >
+        {confirmAction?.type === 'approve' && (branches.data?.length ?? 0) > 0 && (
+          <div className="mt-3 space-y-1.5 text-left">
+            <div className="text-xs font-medium text-[var(--ink-primary)]">Assign Branches (optional for owner)</div>
+            <div className="max-h-36 space-y-1 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] p-2">
+              {branches.data!.map((b) => (
+                <label key={b.id} className="flex cursor-pointer items-center gap-2 text-xs text-[var(--ink-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={approveBranchIds.includes(b.id)}
+                    onChange={() =>
+                      setApproveBranchIds((prev) =>
+                        prev.includes(b.id) ? prev.filter((id) => id !== b.id) : [...prev, b.id],
+                      )
+                    }
+                  />
+                  <span className="font-mono">{b.code}</span>
+                  <span className="text-[var(--ink-muted)]">— {b.name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+      </ConfirmDialog>
     </section>
   );
 }

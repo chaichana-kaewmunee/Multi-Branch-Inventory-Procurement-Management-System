@@ -3,6 +3,7 @@ import { eq, and, inArray } from 'drizzle-orm';
 import { CounterService } from './counter.js';
 import { AuditService } from './audit.js';
 import { postStockMovements } from './stock.js';
+import { parseMilliUnits } from './quantity.js';
 import {
   getIdempotencyReplay,
   IdempotencyRaceError,
@@ -27,7 +28,11 @@ export class AdjustmentService {
     }
     for (const item of data.items) {
       const qty = String(item.quantityChange).trim();
-      if (!SIGNED_DECIMAL.test(qty) || Number(qty) === 0) {
+      if (!SIGNED_DECIMAL.test(qty)) {
+        throw new Error('quantityChange must be a non-zero decimal with up to 3 places');
+      }
+      const milli = parseMilliUnits(qty.replace(/^-/, ''));
+      if (milli === 0n) {
         throw new Error('quantityChange must be a non-zero decimal with up to 3 places');
       }
     }

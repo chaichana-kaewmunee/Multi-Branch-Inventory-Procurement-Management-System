@@ -35,6 +35,7 @@ export function StockCountsPage() {
   const [recordTarget, setRecordTarget] = useState<StockCountRow | null>(null);
   const [recordProductId, setRecordProductId] = useState('');
   const [recordQty, setRecordQty] = useState('0');
+  const [batchCounts, setBatchCounts] = useState<Record<string, string>>({});
   const [recordError, setRecordError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmOp, setConfirmOp] = useState<{ count: StockCountRow; op: 'submit' | 'reconcile' | 'cancel' } | null>(null);
@@ -59,14 +60,24 @@ export function StockCountsPage() {
     enabled: recordTarget !== null,
   });
 
+  const recordDetail = useQuery({
+    queryKey: ['stock-count-detail', recordTarget?.id],
+    queryFn: () =>
+      apiRequest<{ stockCount: StockCountRow; items: Array<{ id: string; productId: string; countedQuantity: string }> }>(
+        `/api/v1/stock-counts/${recordTarget!.id}`,
+      ),
+    enabled: recordTarget !== null,
+  });
+
   const warehouseList = (warehouses.data ?? []).filter((w) => w.isActive);
   const productList = (products.data?.items ?? []).filter((p) => p.status === 'active');
+  const existingCountItems = recordDetail.data?.items ?? [];
 
   const recordItems = useMutation({
-    mutationFn: ({ id, productId, countedQuantity }: { id: string; productId: string; countedQuantity: string }) =>
+    mutationFn: ({ id, items }: { id: string; items: Array<{ productId: string; countedQuantity: string }> }) =>
       apiRequest(`/api/v1/stock-counts/${id}/items`, {
         method: 'POST',
-        body: JSON.stringify({ items: [{ productId, countedQuantity }] }),
+        body: JSON.stringify({ items }),
       }),
     onSuccess: () => {
       setRecordTarget(null);
@@ -165,7 +176,7 @@ export function StockCountsPage() {
             header: t('actions'),
             align: 'right',
             render: (c) => (
-              <div className="inline-flex gap-1.5">
+              <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
                 {(c.status === 'draft' || c.status === 'counting') && (
                   <>
                     <Button
@@ -174,6 +185,7 @@ export function StockCountsPage() {
                       onClick={() => {
                         setRecordError(null);
                         setRecordQty('0');
+                        setBatchCounts({});
                         setRecordTarget(c);
                       }}
                     >
@@ -213,6 +225,18 @@ export function StockCountsPage() {
               loading={recordItems.isPending}
               onClick={() => {
                 if (!recordTarget) return;
+                if (existingCountItems.length > 0) {
+                  const items = existingCountItems.map((it) => ({
+                    productId: it.productId,
+                    countedQuantity: (batchCounts[it.productId] ?? it.countedQuantity ?? '0').trim(),
+                  }));
+                  if (items.some((it) => !Number.isFinite(Number(it.countedQuantity)) || Number(it.countedQuantity) < 0)) {
+                    setRecordError('All counted quantities must be non-negative numbers');
+                    return;
+                  }
+                  recordItems.mutate({ id: recordTarget.id, items });
+                  return;
+                }
                 const pid = recordProductId || productList[0]?.id;
                 if (!pid) {
                   setRecordError('Product is required');
@@ -223,7 +247,7 @@ export function StockCountsPage() {
                   setRecordError('Counted quantity must be a non-negative number');
                   return;
                 }
-                recordItems.mutate({ id: recordTarget.id, productId: pid, countedQuantity: recordQty.trim() });
+                recordItems.mutate({ id: recordTarget.id, items: [{ productId: pid, countedQuantity: recordQty.trim() }] });
               }}
             >
               Save Count
@@ -232,23 +256,49 @@ export function StockCountsPage() {
         }
       >
         <div className="space-y-4">
-          <Select
-            label={t('navProducts')}
-            value={recordProductId || productList[0]?.id || ''}
-            onChange={(e) => setRecordProductId(e.target.value)}
-          >
-            {productList.map((p) => (
-              <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
-            ))}
-          </Select>
-          <Input
-            label="Counted Quantity *"
-            type="number"
-            min="0"
-            step="0.001"
-            value={recordQty}
-            onChange={(e) => setRecordQty(e.target.value)}
-          />
+          {recordDetail.isLoading ? (
+            <p className="text-xs text-[var(--ink-muted)]">{t('loading')}</p>
+          ) : existingCountItems.length > 0 ? (
+            <div className="space-y-3">
+              {existingCountItems.map((it) => {
+                const prod = productList.find((p) => p.id === it.productId);
+                const label = prod ? `${prod.sku} — ${prod.name}` : it.productId.slice(0, 8);
+                return (
+                  <Input
+                    key={it.id}
+                    label={label}
+                    type="number"
+                    min="0"
+                    step="0.001"
+                    value={batchCounts[it.productId] ?? it.countedQuantity}
+                    onChange={(e) =>
+                      setBatchCounts((prev) => ({ ...prev, [it.productId]: e.target.value }))
+                    }
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <>
+              <Select
+                label={t('navProducts')}
+                value={recordProductId || productList[0]?.id || ''}
+                onChange={(e) => setRecordProductId(e.target.value)}
+              >
+                {productList.map((p) => (
+                  <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+                ))}
+              </Select>
+              <Input
+                label="Counted Quantity *"
+                type="number"
+                min="0"
+                step="0.001"
+                value={recordQty}
+                onChange={(e) => setRecordQty(e.target.value)}
+              />
+            </>
+          )}
           {recordError && (
             <div
               role="alert"

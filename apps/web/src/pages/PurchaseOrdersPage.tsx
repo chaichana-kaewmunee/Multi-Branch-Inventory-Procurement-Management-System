@@ -42,6 +42,7 @@ export function PurchaseOrdersPage() {
   const [rejectError, setRejectError] = useState<string | null>(null);
   const [supplierId, setSupplierId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
+  const [expectedDate, setExpectedDate] = useState('');
   const [poItems, setPoItems] = useState<Array<{ productId: string; orderedQuantity: string; unitCost: string }>>([
     { productId: '', orderedQuantity: '10', unitCost: '100' },
   ]);
@@ -84,6 +85,7 @@ export function PurchaseOrdersPage() {
         body: JSON.stringify({
           supplierId: supplierId || supplierList[0]?.id,
           warehouseId: warehouseId || warehouseList[0]?.id,
+          expectedDate: expectedDate || undefined,
           items: poItems.map((row) => ({
             productId: row.productId || productList[0]?.id,
             orderedQuantity: Number(row.orderedQuantity),
@@ -94,6 +96,7 @@ export function PurchaseOrdersPage() {
     onSuccess: () => {
       setFormError(null);
       setDrawerOpen(false);
+      setExpectedDate('');
       setPoItems([{ productId: '', orderedQuantity: '10', unitCost: '100' }]);
       pushToast('Draft PO created', 'success');
       void qc.invalidateQueries({ queryKey: ['purchase-orders'] });
@@ -208,7 +211,7 @@ export function PurchaseOrdersPage() {
             header: t('actions'),
             align: 'right',
             render: (po) => (
-              <div className="inline-flex gap-1.5">
+              <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
                 {po.status === 'draft' && (
                   <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ po, action: 'submit' })}>
                     Submit
@@ -313,6 +316,12 @@ export function PurchaseOrdersPage() {
               <option key={w.id} value={w.id}>{w.code} — {w.name}</option>
             ))}
           </Select>
+          <Input
+            type="date"
+            label="Expected Date"
+            value={expectedDate}
+            onChange={(e) => setExpectedDate(e.target.value)}
+          />
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-[var(--ink-secondary)]">Line Items ({poItems.length})</span>

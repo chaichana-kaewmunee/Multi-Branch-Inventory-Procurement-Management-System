@@ -9,15 +9,23 @@ interface ProductRow {
   id: string;
   sku: string;
   name: string;
+  categoryId: string | null;
   unitId: string;
   unitCost: string;
   status: string;
   createdAt: string;
 }
 
+interface CategoryRow {
+  id: string;
+  name: string;
+  parentId: string | null;
+}
+
 interface UnitRow {
   id: string;
   name: string;
+  dimension: 'unit' | 'weight' | 'volume' | 'length' | 'time';
 }
 
 export function ProductsPage() {
@@ -25,6 +33,7 @@ export function ProductsPage() {
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
 
+  const [tab, setTab] = useState<'products' | 'categories' | 'units'>('products');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -32,9 +41,22 @@ export function ProductsPage() {
   const [deactivateTarget, setDeactivateTarget] = useState<ProductRow | null>(null);
   const [sku, setSku] = useState('');
   const [name, setName] = useState('');
+  const [categoryId, setCategoryId] = useState('');
   const [unitId, setUnitId] = useState('');
   const [unitCost, setUnitCost] = useState('0');
   const [formError, setFormError] = useState<string | null>(null);
+
+  const [catDrawerOpen, setCatDrawerOpen] = useState(false);
+  const [editingCat, setEditingCat] = useState<CategoryRow | null>(null);
+  const [catName, setCatName] = useState('');
+  const [catParentId, setCatParentId] = useState('');
+  const [catError, setCatError] = useState<string | null>(null);
+
+  const [unitDrawerOpen, setUnitDrawerOpen] = useState(false);
+  const [editingUnit, setEditingUnit] = useState<UnitRow | null>(null);
+  const [unitName, setUnitName] = useState('');
+  const [unitDimension, setUnitDimension] = useState<UnitRow['dimension']>('unit');
+  const [unitError, setUnitError] = useState<string | null>(null);
 
   const params = new URLSearchParams({ page: String(page), limit: '20' });
   if (search.trim()) params.set('search', search.trim());
@@ -49,12 +71,21 @@ export function ProductsPage() {
     queryFn: () => apiRequest<UnitRow[]>('/api/v1/units'),
   });
 
+  const categories = useQuery({
+    queryKey: ['categories'],
+    queryFn: () => apiRequest<CategoryRow[]>('/api/v1/categories'),
+  });
+
   const save = useMutation({
     mutationFn: () => {
       if (editingId) {
         return apiRequest(`/api/v1/products/${editingId}`, {
           method: 'PATCH',
-          body: JSON.stringify({ name: name.trim(), unitCost }),
+          body: JSON.stringify({
+            name: name.trim(),
+            categoryId: categoryId || undefined,
+            unitCost,
+          }),
         });
       }
       return apiRequest('/api/v1/products', {
@@ -62,6 +93,7 @@ export function ProductsPage() {
         body: JSON.stringify({
           sku: sku.trim(),
           name: name.trim(),
+          categoryId: categoryId || undefined,
           unitId: unitId || units.data?.[0]?.id,
           unitCost,
         }),
@@ -91,10 +123,61 @@ export function ProductsPage() {
     },
   });
 
+  const saveCategory = useMutation({
+    mutationFn: () => {
+      if (editingCat) {
+        return apiRequest(`/api/v1/categories/${editingCat.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ name: catName.trim(), parentId: catParentId || null }),
+        });
+      }
+      return apiRequest('/api/v1/categories', {
+        method: 'POST',
+        body: JSON.stringify({ name: catName.trim(), parentId: catParentId || undefined }),
+      });
+    },
+    onSuccess: () => {
+      setCatError(null);
+      setCatDrawerOpen(false);
+      setEditingCat(null);
+      pushToast(editingCat ? 'Category updated' : 'Category created', 'success');
+      void qc.invalidateQueries({ queryKey: ['categories'] });
+    },
+    onError: (err) => {
+      setCatError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+    },
+  });
+
+  const saveUnit = useMutation({
+    mutationFn: () => {
+      if (editingUnit) {
+        return apiRequest(`/api/v1/units/${editingUnit.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ name: unitName.trim(), dimension: unitDimension }),
+        });
+      }
+      return apiRequest('/api/v1/units', {
+        method: 'POST',
+        body: JSON.stringify({ name: unitName.trim(), dimension: unitDimension }),
+      });
+    },
+    onSuccess: () => {
+      setUnitError(null);
+      setUnitDrawerOpen(false);
+      setEditingUnit(null);
+      pushToast(editingUnit ? 'Unit updated' : 'Unit created', 'success');
+      void qc.invalidateQueries({ queryKey: ['units'] });
+    },
+    onError: (err) => {
+      setUnitError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+    },
+  });
+
   function startCreate() {
     setEditingId(null);
     setSku('');
     setName('');
+    setCategoryId('');
     setUnitId(units.data?.[0]?.id ?? '');
     setUnitCost('0');
     setFormError(null);
@@ -105,6 +188,7 @@ export function ProductsPage() {
     setEditingId(p.id);
     setSku(p.sku);
     setName(p.name);
+    setCategoryId(p.categoryId ?? '');
     setUnitId(p.unitId);
     setUnitCost(p.unitCost);
     setFormError(null);
@@ -126,80 +210,223 @@ export function ProductsPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navProducts')}</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navProducts')}</h1>
+          <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
+            {(['products', 'categories', 'units'] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setTab(item)}
+                className={`rounded-[var(--radius-sm)] px-2.5 py-1 font-medium capitalize ${tab === item ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]' : 'text-[var(--ink-muted)]'}`}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="flex items-center gap-2">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder={`${t('sku')} / ${t('product')}...`}
-            className="sf-focus-ring w-56 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-subtle)]"
-          />
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() =>
-              downloadCsv(
-                `products-${new Date().toISOString().slice(0, 10)}.csv`,
-                ['sku', 'name', 'status', 'createdAt'],
-                items.map((p) => [p.sku, p.name, p.status, p.createdAt]),
-              )
-            }
-            disabled={items.length === 0}
-          >
-            Export CSV
-          </Button>
-          <Button size="sm" onClick={startCreate}>
-            + New Product
-          </Button>
+          {tab === 'products' && (
+            <>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder={`${t('sku')} / ${t('product')}...`}
+                className="sf-focus-ring w-56 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-subtle)]"
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  downloadCsv(
+                    `products-${new Date().toISOString().slice(0, 10)}.csv`,
+                    ['sku', 'name', 'unitCost', 'status', 'createdAt'],
+                    items.map((p) => [p.sku, p.name, p.unitCost, p.status, p.createdAt]),
+                  )
+                }
+                disabled={items.length === 0}
+              >
+                Export CSV
+              </Button>
+              <Button size="sm" onClick={startCreate}>
+                + New Product
+              </Button>
+            </>
+          )}
+          {tab === 'categories' && (
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditingCat(null);
+                setCatName('');
+                setCatParentId('');
+                setCatError(null);
+                setCatDrawerOpen(true);
+              }}
+            >
+              + New Category
+            </Button>
+          )}
+          {tab === 'units' && (
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditingUnit(null);
+                setUnitName('');
+                setUnitDimension('unit');
+                setUnitError(null);
+                setUnitDrawerOpen(true);
+              }}
+            >
+              + New Unit
+            </Button>
+          )}
         </div>
       </div>
 
-      <DataTable
-        rows={items}
-        rowKey={(p) => p.id}
-        loading={products.isLoading}
-        error={products.isError ? products.error.message : null}
-        onRetry={() => void products.refetch()}
-        pagination={{ page, limit: 20, total, onPageChange: setPage }}
-        columns={[
-          {
-            key: 'sku',
-            header: t('sku'),
-            render: (p) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{p.sku}</span>,
-          },
-          {
-            key: 'name',
-            header: t('product'),
-            render: (p) => <span className="font-medium text-[var(--ink-primary)]">{p.name}</span>,
-          },
-          {
-            key: 'status',
-            header: t('status'),
-            render: (p) => <Badge variant={statusToBadgeVariant(p.status)}>{p.status}</Badge>,
-          },
-          {
-            key: 'actions',
-            header: t('actions'),
-            align: 'right',
-            render: (p) => (
-              <div className="inline-flex gap-1.5">
-                <Button size="sm" variant="secondary" onClick={() => startEdit(p)}>
+      {tab === 'products' && (
+        <DataTable
+          rows={items}
+          rowKey={(p) => p.id}
+          loading={products.isLoading}
+          error={products.isError ? products.error.message : null}
+          onRetry={() => void products.refetch()}
+          pagination={{ page, limit: 20, total, onPageChange: setPage }}
+          columns={[
+            {
+              key: 'sku',
+              header: t('sku'),
+              render: (p) => <span className="font-mono text-xs font-medium text-[var(--accent-primary)]">{p.sku}</span>,
+            },
+            {
+              key: 'name',
+              header: t('product'),
+              render: (p) => <span className="font-medium text-[var(--ink-primary)]">{p.name}</span>,
+            },
+            {
+              key: 'unitCost',
+              header: t('unitCost'),
+              align: 'right',
+              numeric: true,
+              render: (p) => <span className="sf-tabular font-mono text-xs text-[var(--ink-muted)]">{p.unitCost}</span>,
+            },
+            {
+              key: 'status',
+              header: t('status'),
+              render: (p) => <Badge variant={statusToBadgeVariant(p.status)}>{p.status}</Badge>,
+            },
+            {
+              key: 'actions',
+              header: t('actions'),
+              align: 'right',
+              render: (p) => (
+                <div className="inline-flex gap-1.5">
+                  <Button size="sm" variant="secondary" onClick={() => startEdit(p)}>
+                    Edit
+                  </Button>
+                  {p.status === 'active' && (
+                    <Button size="sm" variant="danger" onClick={() => setDeactivateTarget(p)}>
+                      Deactivate
+                    </Button>
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
+      )}
+
+      {tab === 'categories' && (
+        <DataTable
+          rows={categories.data ?? []}
+          rowKey={(c) => c.id}
+          loading={categories.isLoading}
+          error={categories.isError ? categories.error.message : null}
+          onRetry={() => void categories.refetch()}
+          columns={[
+            {
+              key: 'name',
+              header: 'Category Name',
+              render: (c) => <span className="font-medium text-[var(--ink-primary)]">{c.name}</span>,
+            },
+            {
+              key: 'parent',
+              header: 'Parent',
+              render: (c) => (
+                <span className="text-xs text-[var(--ink-muted)]">
+                  {c.parentId ? ((categories.data ?? []).find((p) => p.id === c.parentId)?.name ?? c.parentId.slice(0, 8)) : '—'}
+                </span>
+              ),
+            },
+            {
+              key: 'actions',
+              header: t('actions'),
+              align: 'right',
+              render: (c) => (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setEditingCat(c);
+                    setCatName(c.name);
+                    setCatParentId(c.parentId ?? '');
+                    setCatError(null);
+                    setCatDrawerOpen(true);
+                  }}
+                >
                   Edit
                 </Button>
-                {p.status === 'active' && (
-                  <Button size="sm" variant="danger" onClick={() => setDeactivateTarget(p)}>
-                    Deactivate
-                  </Button>
-                )}
-              </div>
-            ),
-          },
-        ]}
-      />
+              ),
+            },
+          ]}
+        />
+      )}
+
+      {tab === 'units' && (
+        <DataTable
+          rows={units.data ?? []}
+          rowKey={(u) => u.id}
+          loading={units.isLoading}
+          error={units.isError ? units.error.message : null}
+          onRetry={() => void units.refetch()}
+          columns={[
+            {
+              key: 'name',
+              header: 'Unit Name',
+              render: (u) => <span className="font-medium text-[var(--ink-primary)]">{u.name}</span>,
+            },
+            {
+              key: 'dimension',
+              header: 'Dimension',
+              render: (u) => <Badge variant="neutral">{u.dimension}</Badge>,
+            },
+            {
+              key: 'actions',
+              header: t('actions'),
+              align: 'right',
+              render: (u) => (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setEditingUnit(u);
+                    setUnitName(u.name);
+                    setUnitDimension(u.dimension);
+                    setUnitError(null);
+                    setUnitDrawerOpen(true);
+                  }}
+                >
+                  Edit
+                </Button>
+              ),
+            },
+          ]}
+        />
+      )}
 
       <Drawer
         open={drawerOpen}
@@ -232,6 +459,18 @@ export function ProductsPage() {
             placeholder="Product name"
           />
           <Select
+            label="Category"
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+          >
+            <option value="">— None —</option>
+            {(categories.data ?? []).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+          <Select
             label="Unit"
             value={unitId || units.data?.[0]?.id || ''}
             disabled={Boolean(editingId)}
@@ -257,6 +496,109 @@ export function ProductsPage() {
               className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
             >
               {formError}
+            </div>
+          )}
+        </form>
+      </Drawer>
+
+      <Drawer
+        open={catDrawerOpen}
+        onClose={() => setCatDrawerOpen(false)}
+        title={editingCat ? 'Edit Category' : 'New Category'}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setCatDrawerOpen(false)}>
+              {t('cancel')}
+            </Button>
+            <Button type="submit" form="cat-form" loading={saveCategory.isPending}>
+              {editingCat ? 'Save Changes' : 'Create'}
+            </Button>
+          </div>
+        }
+      >
+        <form
+          id="cat-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!catName.trim()) {
+              setCatError('Category name is required');
+              return;
+            }
+            saveCategory.mutate();
+          }}
+          className="space-y-4"
+        >
+          <Input
+            label="Category Name *"
+            value={catName}
+            onChange={(e) => setCatName(e.target.value)}
+            placeholder="Electronics"
+          />
+          <Select label="Parent Category" value={catParentId} onChange={(e) => setCatParentId(e.target.value)}>
+            <option value="">— None —</option>
+            {(categories.data ?? [])
+              .filter((c) => c.id !== editingCat?.id)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+          </Select>
+          {catError && (
+            <div role="alert" className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
+              {catError}
+            </div>
+          )}
+        </form>
+      </Drawer>
+
+      <Drawer
+        open={unitDrawerOpen}
+        onClose={() => setUnitDrawerOpen(false)}
+        title={editingUnit ? 'Edit Unit' : 'New Unit'}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setUnitDrawerOpen(false)}>
+              {t('cancel')}
+            </Button>
+            <Button type="submit" form="unit-form" loading={saveUnit.isPending}>
+              {editingUnit ? 'Save Changes' : 'Create'}
+            </Button>
+          </div>
+        }
+      >
+        <form
+          id="unit-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!unitName.trim()) {
+              setUnitError('Unit name is required');
+              return;
+            }
+            saveUnit.mutate();
+          }}
+          className="space-y-4"
+        >
+          <Input
+            label="Unit Name *"
+            value={unitName}
+            onChange={(e) => setUnitName(e.target.value)}
+            placeholder="pcs / kg / box"
+          />
+          <Select
+            label="Dimension *"
+            value={unitDimension}
+            onChange={(e) => setUnitDimension(e.target.value as UnitRow['dimension'])}
+          >
+            {(['unit', 'weight', 'volume', 'length', 'time'] as const).map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </Select>
+          {unitError && (
+            <div role="alert" className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
+              {unitError}
             </div>
           )}
         </form>

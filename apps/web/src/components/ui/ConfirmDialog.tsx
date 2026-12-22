@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../../lib/i18n';
 import { Button } from './Button';
 
@@ -12,6 +12,7 @@ export interface ConfirmDialogProps {
   loading?: boolean;
   onConfirm: (reason?: string) => void;
   onCancel: () => void;
+  children?: ReactNode;
 }
 
 export function ConfirmDialog({
@@ -24,6 +25,7 @@ export function ConfirmDialog({
   loading = false,
   onConfirm,
   onCancel,
+  children,
 }: ConfirmDialogProps) {
   const t = useT();
   const titleId = useId();
@@ -132,6 +134,8 @@ export function ConfirmDialog({
             )}
           </div>
         )}
+
+        {children}
 
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="secondary" size="sm" disabled={loading} onClick={onCancel}>

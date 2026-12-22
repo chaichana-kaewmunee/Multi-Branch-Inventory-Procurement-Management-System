@@ -19,6 +19,8 @@ export function AuditLogsPage() {
   const t = useT();
   const [page, setPage] = useState(1);
   const [entityType, setEntityType] = useState('');
+  const [entityId, setEntityId] = useState('');
+  const [userId, setUserId] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [exporting, setExporting] = useState(false);
@@ -33,13 +35,16 @@ export function AuditLogsPage() {
   const serverAllowsAuditLogs = activeOrg?.canReadAuditLogs ?? hasAuditReadPerm;
   const serverAllowsReconcile = activeOrg?.canReconcileAudit ?? hasAuditReadPerm;
 
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const params = new URLSearchParams({ page: String(page), limit: '25' });
   if (entityType) params.set('entityType', entityType);
+  if (UUID_RE.test(entityId.trim())) params.set('entityId', entityId.trim());
+  if (UUID_RE.test(userId.trim())) params.set('userId', userId.trim());
   if (fromDate) params.set('from', new Date(fromDate).toISOString());
   if (toDate) params.set('to', new Date(`${toDate}T23:59:59.999Z`).toISOString());
 
   const logs = useQuery({
-    queryKey: ['audit-logs', activeOrgId, page, entityType, fromDate, toDate],
+    queryKey: ['audit-logs', activeOrgId, page, entityType, entityId, userId, fromDate, toDate],
     queryFn: () =>
       apiRequest<{ items: AuditLogRow[]; total: number }>(`/api/v1/audit-logs?${params.toString()}`),
     enabled: Boolean(activeOrgId) && serverAllowsAuditLogs,
@@ -154,6 +159,30 @@ export function AuditLogsPage() {
             <option value="membership">membership</option>
           </select>
           <input
+            type="text"
+            aria-label="Entity ID (UUID)"
+            placeholder="Entity UUID..."
+            disabled={isForbidden}
+            value={entityId}
+            onChange={(e) => {
+              setEntityId(e.target.value);
+              setPage(1);
+            }}
+            className="sf-focus-ring w-36 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--ink-primary)] disabled:opacity-60"
+          />
+          <input
+            type="text"
+            aria-label="User ID (UUID)"
+            placeholder="User UUID..."
+            disabled={isForbidden}
+            value={userId}
+            onChange={(e) => {
+              setUserId(e.target.value);
+              setPage(1);
+            }}
+            className="sf-focus-ring w-36 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--ink-primary)] disabled:opacity-60"
+          />
+          <input
             type="date"
             aria-label="From date"
             disabled={isForbidden}
@@ -163,6 +192,30 @@ export function AuditLogsPage() {
               setPage(1);
             }}
             className="sf-focus-ring rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)] disabled:opacity-60"
+          />
+          <input
+            type="text"
+            aria-label="Entity ID (UUID)"
+            placeholder="Entity UUID..."
+            disabled={isForbidden}
+            value={entityId}
+            onChange={(e) => {
+              setEntityId(e.target.value);
+              setPage(1);
+            }}
+            className="sf-focus-ring w-36 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--ink-primary)] disabled:opacity-60"
+          />
+          <input
+            type="text"
+            aria-label="User ID (UUID)"
+            placeholder="User UUID..."
+            disabled={isForbidden}
+            value={userId}
+            onChange={(e) => {
+              setUserId(e.target.value);
+              setPage(1);
+            }}
+            className="sf-focus-ring w-36 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--ink-primary)] disabled:opacity-60"
           />
           <input
             type="date"

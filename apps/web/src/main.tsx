@@ -9,6 +9,7 @@ import { ToastViewport } from './components/ui';
 import { ApiClientError } from './lib/api';
 import { hydrateAuth, useAuthStore } from './lib/auth';
 import { DashboardPage } from './pages/DashboardPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { AdjustmentsPage } from './pages/AdjustmentsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { GoodsReceiptsPage } from './pages/GoodsReceiptsPage';
@@ -88,6 +89,7 @@ const router = createBrowserRouter([
       { path: 'settings/users', element: <UsersApprovalPage /> },
       { path: 'settings/access', element: <RolesAccessPage /> },
       { path: 'settings/sessions', element: <SessionsPage /> },
+      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ]);

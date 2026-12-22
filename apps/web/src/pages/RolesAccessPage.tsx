@@ -167,7 +167,7 @@ export function RolesAccessPage() {
 
           <div className="space-y-2">
             <div className="text-xs font-medium text-[var(--ink-primary)]">
-              Branch Access (leave all unchecked for org-wide access)
+              Branch Access (required for non-owner roles; only owner has org-wide access)
             </div>
             <div className="space-y-1.5 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface-subtle)] p-3">
               {(branches.data ?? []).map((b) => (

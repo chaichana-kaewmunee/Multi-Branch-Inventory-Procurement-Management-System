@@ -86,13 +86,13 @@ export function resolveClientIp(
   trustedProxies: readonly string[] = [],
 ): string {
   if (isTrustedProxy(peerIp, trustedProxies)) {
-    const realIp = request.headers.get('x-real-ip')?.trim();
-    if (realIp) return realIp;
     const xff = request.headers.get('x-forwarded-for');
     if (xff) {
       const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
       if (parts.length > 0) return parts[parts.length - 1]!;
     }
+    const realIp = request.headers.get('x-real-ip')?.trim();
+    if (realIp) return realIp;
   }
   return peerIp?.trim() || 'local';
 }

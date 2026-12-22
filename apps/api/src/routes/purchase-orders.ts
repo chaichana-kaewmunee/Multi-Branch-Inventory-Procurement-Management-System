@@ -59,7 +59,7 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveWarehouseBranch(g.orgId, body.warehouseId);
-      if (branchId && !g.branchIds.has(branchId)) {
+      if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
         set.status = 403;
         return errorBody('FORBIDDEN', 'Branch out of scope');
       }
@@ -79,8 +79,8 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         items: t.Array(
           t.Object({
             productId: uuid,
-            orderedQuantity: t.Number({ exclusiveMinimum: 0 }),
-            unitCost: t.Number({ minimum: 0 }),
+            orderedQuantity: t.Number({ exclusiveMinimum: 0, maximum: 9_000_000_000_000 }),
+            unitCost: t.Number({ minimum: 0, maximum: 900_000_000_000 }),
           }),
           { minItems: 1, maxItems: 100 },
         ),
@@ -127,7 +127,7 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
-      if (branchId && !g.branchIds.has(branchId)) {
+      if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
         set.status = 403;
         return errorBody('FORBIDDEN', 'Branch out of scope');
       }
@@ -149,7 +149,7 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
-      if (branchId && !g.branchIds.has(branchId)) {
+      if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
         set.status = 403;
         return errorBody('FORBIDDEN', 'Branch out of scope');
       }
@@ -176,7 +176,7 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
-      if (branchId && !g.branchIds.has(branchId)) {
+      if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
         set.status = 403;
         return errorBody('FORBIDDEN', 'Branch out of scope');
       }
@@ -203,7 +203,7 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
-      if (branchId && !g.branchIds.has(branchId)) {
+      if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
         set.status = 403;
         return errorBody('FORBIDDEN', 'Branch out of scope');
       }
@@ -233,7 +233,7 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
         return g.body;
       }
       const branchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
-      if (branchId && !g.branchIds.has(branchId)) {
+      if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
         set.status = 403;
         return errorBody('FORBIDDEN', 'Branch out of scope');
       }

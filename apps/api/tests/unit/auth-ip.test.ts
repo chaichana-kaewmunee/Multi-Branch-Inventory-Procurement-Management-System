@@ -72,9 +72,17 @@ describe('trusted proxy & client IP resolution (F12, SEC-12)', () => {
       expect(resolveClientIp(req, '8.8.8.8', trustedProxies)).toBe('8.8.8.8');
     });
 
-    it('uses X-Real-IP when peer is trusted', () => {
+    it('uses X-Real-IP when peer is trusted and X-Forwarded-For is absent', () => {
       const req = mockRequest({ 'x-real-ip': '1.2.3.4' });
       expect(resolveClientIp(req, '10.0.0.1', trustedProxies)).toBe('1.2.3.4');
+    });
+
+    it('prefers X-Forwarded-For rightmost entry over spoofed X-Real-IP when peer is trusted', () => {
+      const req = mockRequest({
+        'x-real-ip': '9.9.9.9',
+        'x-forwarded-for': '1.2.3.4, 5.6.7.8',
+      });
+      expect(resolveClientIp(req, '10.0.0.1', trustedProxies)).toBe('5.6.7.8');
     });
 
     it('falls back to X-Forwarded-For last entry when peer trusted and no X-Real-IP', () => {

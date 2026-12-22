@@ -138,7 +138,7 @@ export function createTransferRoutes(prefix: string) {
       }
       throw e;
     }
-  })
+  }, { params: t.Object({ id: uuid }) })
   .post('/:id/receive', async ({ params, request, session, authError, set }) => {
     if (!session) {
       set.status = authError?.status ?? 401;
@@ -189,7 +189,7 @@ export function createTransferRoutes(prefix: string) {
       }
       throw e;
     }
-  })
+  }, { params: t.Object({ id: uuid }) })
   .post('/:id/cancel', async ({ params, request, session, authError, set }) => {
     if (!session) {
       set.status = authError?.status ?? 401;
@@ -232,7 +232,7 @@ export function createTransferRoutes(prefix: string) {
       }
       throw e;
     }
-  })
+  }, { params: t.Object({ id: uuid }) })
   .get('/', async ({ session, authError, set }) => {
     if (!session) {
       set.status = authError?.status ?? 401;
@@ -292,14 +292,10 @@ export function createTransferRoutes(prefix: string) {
       set.status = authError?.status ?? 401;
       return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
     }
-    const branchId = session.activeOrganizationId
-      ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
-      : undefined;
     const authResult = await authorize({
       userId: session.userId,
       organizationHeader: session.activeOrganizationId,
       permission: 'transfer.read',
-      branchId,
     });
     if (!('access' in authResult)) {
       set.status = 403;
@@ -308,15 +304,37 @@ export function createTransferRoutes(prefix: string) {
     const { getDb, schema } = await import('@stockflow/database');
     const db = getDb();
     const [transfer] = await db.select().from(schema.stockTransfers)
-      .where(and(eq(schema.stockTransfers.id, params.id), eq(schema.stockTransfers.organizationId, session.activeOrganizationId!)))
+      .where(and(eq(schema.stockTransfers.id, params.id), eq(schema.stockTransfers.organizationId, authResult.access.organizationId)))
       .limit(1);
-    
+
     if (!transfer) {
       set.status = 404;
       return { success: false, error: { code: 'NOT_FOUND', message: 'Transfer not found' } };
     }
-    return { success: true, data: transfer };
-  });
+    if (!authResult.access.isOrgWide) {
+      const [srcBranchId, dstBranchId] = await Promise.all([
+        resolveWarehouseBranch(authResult.access.organizationId, transfer.sourceWarehouseId),
+        resolveWarehouseBranch(authResult.access.organizationId, transfer.destinationWarehouseId),
+      ]);
+      const hasAccess =
+        (srcBranchId !== undefined && authResult.access.branchIds.has(srcBranchId)) ||
+        (dstBranchId !== undefined && authResult.access.branchIds.has(dstBranchId));
+      if (!hasAccess) {
+        set.status = 403;
+        return { success: false, error: { code: 'FORBIDDEN', message: 'Branch out of scope' } };
+      }
+    }
+    const items = await db
+      .select()
+      .from(schema.stockTransferItems)
+      .where(
+        and(
+          eq(schema.stockTransferItems.stockTransferId, transfer.id),
+          eq(schema.stockTransferItems.organizationId, authResult.access.organizationId),
+        ),
+      );
+    return { success: true, data: { ...transfer, items } };
+  }, { params: t.Object({ id: uuid }) });
 }
 
 export const transferRoutes = createTransferRoutes('/inventory/transfers');

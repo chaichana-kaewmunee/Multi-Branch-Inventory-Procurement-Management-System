@@ -33,8 +33,9 @@ export function TransfersPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sourceWarehouseId, setSourceWarehouseId] = useState('');
   const [destinationWarehouseId, setDestinationWarehouseId] = useState('');
-  const [productId, setProductId] = useState('');
-  const [qty, setQty] = useState('1');
+  const [transferItems, setTransferItems] = useState<Array<{ productId: string; qty: string }>>([
+    { productId: '', qty: '1' },
+  ]);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmOp, setConfirmOp] = useState<{ tr: TransferRow; op: 'dispatch' | 'receive' | 'cancel' } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -63,26 +64,28 @@ export function TransfersPage() {
     mutationFn: () => {
       const src = sourceWarehouseId || warehouseList[0]?.id || '';
       const dst = destinationWarehouseId || warehouseList[1]?.id || warehouseList[0]?.id || '';
-      const prod = productList.find((p) => p.id === (productId || productList[0]?.id));
-      if (!prod) throw new Error('Select a product');
+      const itemsPayload = transferItems.map((row) => {
+        const prod = productList.find((p) => p.id === (row.productId || productList[0]?.id));
+        if (!prod) throw new Error('Select a product');
+        return {
+          productId: prod.id,
+          quantity: String(Number(row.qty)),
+          unitId: prod.unitId,
+        };
+      });
       return apiRequest('/api/v1/transfers', {
         method: 'POST',
         body: JSON.stringify({
           sourceWarehouseId: src,
           destinationWarehouseId: dst,
-          items: [
-            {
-              productId: prod.id,
-              quantity: String(Number(qty)),
-              unitId: prod.unitId,
-            },
-          ],
+          items: itemsPayload,
         }),
       });
     },
     onSuccess: () => {
       setFormError(null);
       setDrawerOpen(false);
+      setTransferItems([{ productId: '', qty: '1' }]);
       pushToast('Draft stock transfer created', 'success');
       void qc.invalidateQueries({ queryKey: ['transfers'] });
     },
@@ -112,8 +115,8 @@ export function TransfersPage() {
       setFormError('Source and destination warehouses must be different');
       return;
     }
-    if (Number(qty) <= 0) {
-      setFormError('Quantity must be > 0');
+    if (transferItems.length === 0 || transferItems.some((row) => !Number.isFinite(Number(row.qty)) || Number(row.qty) <= 0)) {
+      setFormError('Each item requires quantity > 0');
       return;
     }
     createTransfer.mutate();
@@ -218,22 +221,56 @@ export function TransfersPage() {
               <option key={w.id} value={w.id}>{w.code} — {w.name}</option>
             ))}
           </Select>
-          <Select
-            label={`${t('product')} *`}
-            value={productId || productList[0]?.id || ''}
-            onChange={(e) => setProductId(e.target.value)}
-          >
-            {productList.map((p) => (
-              <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[var(--ink-secondary)]">Line Items ({transferItems.length})</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setTransferItems((prev) => [...prev, { productId: '', qty: '1' }])}
+              >
+                + Add Item
+              </Button>
+            </div>
+            {transferItems.map((row, idx) => (
+              <div key={idx} className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-hairline)] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--ink-muted)]">Item #{idx + 1}</span>
+                  {transferItems.length > 1 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="danger"
+                      onClick={() => setTransferItems((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+                <Select
+                  label={`${t('product')} *`}
+                  value={row.productId || productList[0]?.id || ''}
+                  onChange={(e) =>
+                    setTransferItems((prev) => prev.map((it, i) => (i === idx ? { ...it, productId: e.target.value } : it)))
+                  }
+                >
+                  {productList.map((p) => (
+                    <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+                  ))}
+                </Select>
+                <Input
+                  type="number"
+                  min="1"
+                  label={`${t('quantity')} *`}
+                  value={row.qty}
+                  onChange={(e) =>
+                    setTransferItems((prev) => prev.map((it, i) => (i === idx ? { ...it, qty: e.target.value } : it)))
+                  }
+                />
+              </div>
             ))}
-          </Select>
-          <Input
-            type="number"
-            min="1"
-            label={`${t('quantity')} *`}
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
-          />
+          </div>
           {formError && (
             <div
               role="alert"
