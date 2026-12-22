@@ -1,4 +1,4 @@
-﻿# STOCKFLOW — API Specification
+# STOCKFLOW — API Specification
 
 **Status:** v1.0.0 — Implemented (Baseline Spec)
 **Base URL:** `/api/v1` · **Format:** JSON · **Auth:** session cookie
@@ -126,16 +126,16 @@ Errors: `SKU_DUPLICATE` (409), `VALIDATION_ERROR` (422).
 
 | Method | Path                                   | Permission          |
 | ------ | -------------------------------------- | ------------------- |
-| GET    | /inventory/balances?warehouseId=&productId=&lowStock= | inventory.read |
-| GET    | /inventory/movements?type=&warehouseId=&productId=&from=&to=&page= | inventory.read |
-| POST   | /inventory/adjustments                 | inventory.adjust.create |
-| GET    | /inventory/adjustments/:id             | inventory.read     |
-| POST   | /inventory/adjustments/:id/submit      | creator             |
-| POST   | /inventory/adjustments/:id/approve     | inventory.adjust.approve (not creator) |
-| POST   | /inventory/adjustments/:id/reject       | inventory.adjust.approve |
-| POST   | /inventory/adjustments/:id/post        | inventory.adjust.post |
-| POST   | /inventory/adjustments/:id/cancel       | creator (draft only) |
-| GET    | /inventory/low-stock                   | inventory.read     |
+| GET    | /inventory/balances?warehouseId=&branchId=&page=&limit= | inventory.read |
+| GET    | /inventory/movements?warehouseId=&productId=&from=&to=&page=&limit= | inventory.read |
+| POST   | /adjustments                 | inventory.adjust.create |
+| GET    | /adjustments                 | inventory.read     |
+| GET    | /adjustments/:id             | inventory.read     |
+| POST   | /adjustments/:id/submit      | inventory.adjust.create (creator) |
+| POST   | /adjustments/:id/approve     | inventory.adjust.approve (not creator) |
+| POST   | /adjustments/:id/reject      | inventory.adjust.approve |
+| POST   | /adjustments/:id/post        | inventory.adjust.post (not creator) |
+| POST   | /adjustments/:id/cancel      | inventory.adjust.create (draft/submitted) |
 
 `POST /inventory/adjustments` body:
 ```json
@@ -202,14 +202,15 @@ quarantine and supplier-claim workflows are deferred per ODR-16.
 
 | Method | Path                                    | Permission          |
 | ------ | --------------------------------------- | -------------------- |
-| GET    | /stock-transfers?status=&from=&to=      | transfer.read        |
-| POST   | /stock-transfers                        | transfer.create      |
-| GET    | /stock-transfers/:id                    | transfer.read        |
-| POST   | /stock-transfers/:id/submit             | transfer.create      |
-| POST   | /stock-transfers/:id/approve             | transfer.approve (not creator) |
-| POST   | /stock-transfers/:id/dispatch            | transfer.dispatch    |
-| POST   | /stock-transfers/:id/receive             | transfer.receive     |
-| POST   | /stock-transfers/:id/cancel              | transfer.create (before dispatch) |
+| GET    | /transfers                         | transfer.read        |
+| POST   | /transfers                         | transfer.create      |
+| GET    | /transfers/:id                     | transfer.read        |
+| POST   | /transfers/:id/submit              | transfer.create (creator) |
+| POST   | /transfers/:id/approve             | transfer.approve (not creator) |
+| POST   | /transfers/:id/reject              | transfer.approve     |
+| POST   | /transfers/:id/dispatch            | transfer.dispatch    |
+| POST   | /transfers/:id/receive             | transfer.receive     |
+| POST   | /transfers/:id/cancel              | transfer.create (before dispatch) |
 
 `POST /stock-transfers` body:
 ```json

@@ -6,16 +6,16 @@ Full-stack multi-tenant (multi-organization, multi-branch) inventory and procure
 
 ## Key Features
 
-- **Multi-Tenant & Multi-Branch RBAC:** 5 system roles (`owner`, `admin`, `manager`, `staff`, `auditor`), organization switching, branch-level access control across queries, transitions, reports, and ledger reconciliation.
+- **Multi-Tenant & Multi-Branch RBAC:** 5 system roles (`owner`, `admin`, `manager`, `staff`, `auditor`), organization creation & switching, member invitation (`POST /api/v1/users/invite` + `/organizations/:id/accept`), branch-level access control across queries, transitions, reports, and ledger reconciliation.
 - **Account Approval & Security:** Registration starts in `pending` status with real-time password complexity enforcement (frontend + backend), Admin approval UI (`/settings/users`), automated approval email via Resend (`RESEND_API_KEY`), Argon2id hashing, CSRF protection, session management (`/settings/sessions`), failed-login/lockout audit logging, and append-only database immutability triggers.
-- **Master Data Management:** Full CRUD + soft-delete protection for Products, Warehouses, and Suppliers with CSV export (UTF-8 BOM + formula injection neutralization).
+- **Master Data Management:** Full CRUD + soft-delete protection for Products, Categories, Units, Branches, Warehouses, and Suppliers with CSV export (UTF-8 BOM + formula injection neutralization).
 - **Procurement & Warehouse Workflows:**
-  - **Purchase Orders (PO):** `draft → submitted → approved → partially_received → fully_received / cancelled`
+  - **Purchase Orders (PO):** `draft` (editable) `→ submitted → approved → partially_received → fully_received / cancelled`
   - **Goods Receipts (GRN):** `recorded → posted / cancelled` with idempotency keys & over-receiving guards
-  - **Stock Transfers:** `draft → dispatched → received / cancelled`; source-branch access is required to create/dispatch, and destination-branch access is required to receive
-  - **Stock Adjustments:** `draft → posted` with Separation of Duties (creator cannot self-post)
+  - **Stock Transfers:** `draft → submitted → approved / rejected → dispatched → received / cancelled`; source-branch access is required to create/dispatch, and destination-branch access is required to receive
+  - **Stock Adjustments:** `draft → submitted → approved / rejected → posted / cancelled` with Separation of Duties (creator cannot self-approve/post)
   - **Stock Counts:** `draft → counting → submitted → reconciled / cancelled`
-- **Insights, Audit & Print/Export:** Executive Dashboard, 6 branch-scoped operational reports + CSV export, Audit Trail Viewer (`/audit-logs`), Role & Branch Access UI (`/settings/access`), and Print/PDF document detail drawers.
+- **Insights, Audit & Print/Export:** Executive Dashboard, dedicated Inventory Balances & Movements Explorer (`/inventory`), 6 branch-scoped operational reports + CSV export, Audit Trail Viewer (`/audit-logs`), Role & Branch Access UI (`/settings/access`), and Print/PDF document detail drawers.
 - **Enterprise UI ("Ledger Daylight"):** Responsive sidebar & mobile drawer, Light/Dark Mode toggle with persistence, and dynamic TH/EN i18n.
 
 ## UI Screenshots
@@ -33,7 +33,7 @@ Full-stack multi-tenant (multi-organization, multi-branch) inventory and procure
 - **Modular Monolith (Elysia + Bun) over Microservices:** Keeps procurement, receiving, transfers, adjustments, and audit logging inside single PostgreSQL ACID transactions (`FOR UPDATE` row locks) without distributed-saga complexity.
 - **Append-Only Stock Ledger + Database Triggers:** `stock_movements` and `audit_logs` are protected by PostgreSQL immutability triggers and a least-privilege `api_user` role (no `UPDATE`/`DELETE` grants), ensuring ledger-to-balance reconciliation (`StockReconciliationService`) can always detect tampering.
 - **Fail-Closed Multi-Tenant & Branch Isolation:** Organization scope is derived from server-side memberships (forged `X-Active-Organization` headers return `403`), and zero-branch non-owner accounts fail closed instead of inheriting unrestricted access.
-- **Stateful Cookie Sessions + CSRF + Scoped Lockout:** `HttpOnly; SameSite=Strict` cookies with Argon2id hashing, per-`(email, trustedClientIp)` lockout (preventing unauthenticated DoS against victim accounts), and explicit `TRUSTED_PROXIES` validation.
+- **Stateful Cookie Sessions + CSRF + Scoped Lockout:** `HttpOnly; SameSite=Strict` cookies with Argon2id hashing, per-`(email, trustedClientIp)` + global account lockout thresholds, and explicit `TRUSTED_PROXIES` validation.
 
 ## Architecture Overview
 
