@@ -233,6 +233,93 @@ export function createTransferRoutes(prefix: string) {
       throw e;
     }
   }, { params: t.Object({ id: uuid }) })
+  .post('/:id/submit', async ({ params, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
+      : undefined;
+    const authResult = await authorize({
+      userId: session.userId,
+      organizationHeader: session.activeOrganizationId,
+      permission: 'transfer.create',
+      branchId,
+    });
+    if (!('access' in authResult)) {
+      set.status = 403;
+      return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
+    }
+    try {
+      const transfer = await TransferService.submit(params.id, session.userId, session.activeOrganizationId!);
+      return { success: true, data: transfer };
+    } catch (e: unknown) {
+      if (e instanceof TransferError) {
+        set.status = e.status;
+        return { success: false, error: { code: e.code, message: e.message } };
+      }
+      throw e;
+    }
+  }, { params: t.Object({ id: uuid }) })
+  .post('/:id/approve', async ({ params, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
+      : undefined;
+    const authResult = await authorize({
+      userId: session.userId,
+      organizationHeader: session.activeOrganizationId,
+      permission: 'transfer.approve',
+      branchId,
+    });
+    if (!('access' in authResult)) {
+      set.status = 403;
+      return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
+    }
+    try {
+      const transfer = await TransferService.approve(params.id, session.userId, session.activeOrganizationId!);
+      return { success: true, data: transfer };
+    } catch (e: unknown) {
+      if (e instanceof TransferError) {
+        set.status = e.status;
+        return { success: false, error: { code: e.code, message: e.message } };
+      }
+      throw e;
+    }
+  }, { params: t.Object({ id: uuid }) })
+  .post('/:id/reject', async ({ params, body, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('transfer', session.activeOrganizationId, params.id)
+      : undefined;
+    const authResult = await authorize({
+      userId: session.userId,
+      organizationHeader: session.activeOrganizationId,
+      permission: 'transfer.approve',
+      branchId,
+    });
+    if (!('access' in authResult)) {
+      set.status = 403;
+      return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
+    }
+    try {
+      const transfer = await TransferService.reject(params.id, session.userId, session.activeOrganizationId!, body.reason);
+      return { success: true, data: transfer };
+    } catch (e: unknown) {
+      if (e instanceof TransferError) {
+        set.status = e.status;
+        return { success: false, error: { code: e.code, message: e.message } };
+      }
+      throw e;
+    }
+  }, { params: t.Object({ id: uuid }), body: t.Object({ reason: t.String({ minLength: 1, maxLength: 500 }) }) })
   .get('/', async ({ session, authError, set }) => {
     if (!session) {
       set.status = authError?.status ?? 401;

@@ -112,7 +112,9 @@ export class AdjustmentService {
         (body) => parseCachedRow<typeof schema.inventoryAdjustments.$inferSelect>(body, organizationId, ['createdAt', 'postedAt']),
       );
       if (cached) return cached;
-      if (adj.status !== 'draft') throw new Error('Adjustment is already posted or cancelled');
+      if (adj.status !== 'draft' && adj.status !== 'approved') {
+        throw new Error('Adjustment is already posted or cancelled');
+      }
       if (adj.createdBy === userId) throw new Error('Creator cannot post their own adjustment');
 
       const items = await tx
@@ -169,5 +171,130 @@ export class AdjustmentService {
       }
       throw error;
     }
+  }
+
+  static async submit(id: string, userId: string, organizationId: string) {
+    return getDb().transaction(async (tx) => {
+      const [adj] = await tx
+        .select()
+        .from(schema.inventoryAdjustments)
+        .where(and(eq(schema.inventoryAdjustments.id, id), eq(schema.inventoryAdjustments.organizationId, organizationId)))
+        .limit(1)
+        .for('update');
+      if (!adj) throw new Error('Adjustment not found');
+      if (adj.status !== 'draft') throw new Error('Only draft adjustments can be submitted');
+      if (adj.createdBy !== userId) throw new Error('Only the creator can submit this adjustment');
+
+      const [updated] = await tx
+        .update(schema.inventoryAdjustments)
+        .set({ status: 'submitted' })
+        .where(eq(schema.inventoryAdjustments.id, id))
+        .returning();
+
+      await audit.log({
+        organizationId,
+        userId,
+        action: 'ADJUSTMENT_SUBMITTED',
+        entityType: 'inventory_adjustment',
+        entityId: id,
+        metadata: { documentNo: adj.documentNo },
+      }, tx);
+
+      return updated!;
+    });
+  }
+
+  static async approve(id: string, userId: string, organizationId: string) {
+    return getDb().transaction(async (tx) => {
+      const [adj] = await tx
+        .select()
+        .from(schema.inventoryAdjustments)
+        .where(and(eq(schema.inventoryAdjustments.id, id), eq(schema.inventoryAdjustments.organizationId, organizationId)))
+        .limit(1)
+        .for('update');
+      if (!adj) throw new Error('Adjustment not found');
+      if (adj.status !== 'submitted') throw new Error('Only submitted adjustments can be approved');
+      if (adj.createdBy === userId) throw new Error('Creator cannot approve their own adjustment');
+
+      const [updated] = await tx
+        .update(schema.inventoryAdjustments)
+        .set({ status: 'approved', approvedBy: userId })
+        .where(eq(schema.inventoryAdjustments.id, id))
+        .returning();
+
+      await audit.log({
+        organizationId,
+        userId,
+        action: 'ADJUSTMENT_APPROVED',
+        entityType: 'inventory_adjustment',
+        entityId: id,
+        metadata: { documentNo: adj.documentNo },
+      }, tx);
+
+      return updated!;
+    });
+  }
+
+  static async reject(id: string, userId: string, organizationId: string, reason: string) {
+    if (!reason.trim()) throw new Error('Rejection reason is required');
+    return getDb().transaction(async (tx) => {
+      const [adj] = await tx
+        .select()
+        .from(schema.inventoryAdjustments)
+        .where(and(eq(schema.inventoryAdjustments.id, id), eq(schema.inventoryAdjustments.organizationId, organizationId)))
+        .limit(1)
+        .for('update');
+      if (!adj) throw new Error('Adjustment not found');
+      if (adj.status !== 'submitted') throw new Error('Only submitted adjustments can be rejected');
+
+      const [updated] = await tx
+        .update(schema.inventoryAdjustments)
+        .set({ status: 'rejected' })
+        .where(eq(schema.inventoryAdjustments.id, id))
+        .returning();
+
+      await audit.log({
+        organizationId,
+        userId,
+        action: 'ADJUSTMENT_REJECTED',
+        entityType: 'inventory_adjustment',
+        entityId: id,
+        metadata: { documentNo: adj.documentNo, reason: reason.trim() },
+      }, tx);
+
+      return updated!;
+    });
+  }
+
+  static async cancel(id: string, userId: string, organizationId: string) {
+    return getDb().transaction(async (tx) => {
+      const [adj] = await tx
+        .select()
+        .from(schema.inventoryAdjustments)
+        .where(and(eq(schema.inventoryAdjustments.id, id), eq(schema.inventoryAdjustments.organizationId, organizationId)))
+        .limit(1)
+        .for('update');
+      if (!adj) throw new Error('Adjustment not found');
+      if (adj.status !== 'draft' && adj.status !== 'submitted') {
+        throw new Error('Only draft or submitted adjustments can be cancelled');
+      }
+
+      const [updated] = await tx
+        .update(schema.inventoryAdjustments)
+        .set({ status: 'cancelled' })
+        .where(eq(schema.inventoryAdjustments.id, id))
+        .returning();
+
+      await audit.log({
+        organizationId,
+        userId,
+        action: 'ADJUSTMENT_CANCELLED',
+        entityType: 'inventory_adjustment',
+        entityId: id,
+        metadata: { documentNo: adj.documentNo },
+      }, tx);
+
+      return updated!;
+    });
   }
 }

@@ -208,7 +208,7 @@ export async function createPurchaseOrder(
   });
 }
 
-const AUDIT_ACTIONS = { submit: 'PURCHASE_ORDER_SUBMITTED', approve: 'PURCHASE_ORDER_APPROVED', reject: 'PURCHASE_ORDER_REJECTED', cancel: 'PURCHASE_ORDER_CANCELLED' } as const;
+export const AUDIT_ACTIONS = { submit: 'PURCHASE_ORDER_SUBMITTED', approve: 'PURCHASE_ORDER_APPROVED', reject: 'PURCHASE_ORDER_REJECTED', cancel: 'PURCHASE_ORDER_CANCELLED' } as const;
 
 function findTransition(status: string, action: TransitionAction): PoStatus | null {
   return TRANSITIONS[status]?.[action] ?? null;
@@ -254,6 +254,127 @@ export async function listPurchaseOrders(
       .where(and(...where)),
   ]);
   return ok({ items, total: Number(totalRows[0]?.value ?? 0) });
+}
+
+export async function updatePurchaseOrder(
+  orgId: string,
+  userId: string,
+  poId: string,
+  input: CreatePurchaseOrderInput,
+): Promise<Result<PurchaseOrderRow>> {
+  if (!Array.isArray(input.items) || input.items.length === 0) {
+    return fail(422, 'EMPTY_ITEMS', 'Purchase order needs at least one item');
+  }
+  if (input.items.length > MAX_PURCHASE_ORDER_ITEMS) {
+    return fail(
+      422,
+      'VALIDATION_ERROR',
+      `Purchase order allows at most ${MAX_PURCHASE_ORDER_ITEMS} items`,
+    );
+  }
+  for (const item of input.items) {
+    if (!Number.isFinite(item.orderedQuantity) || item.orderedQuantity <= 0 || item.orderedQuantity > MAX_PO_QUANTITY) {
+      return fail(422, 'VALIDATION_ERROR', `orderedQuantity must be > 0 and <= ${MAX_PO_QUANTITY}`);
+    }
+    if (!withinScale(item.orderedQuantity, 3)) {
+      return fail(422, 'VALIDATION_ERROR', 'orderedQuantity allows at most 3 decimal places');
+    }
+    if (!Number.isFinite(item.unitCost) || item.unitCost < 0 || item.unitCost > MAX_PO_UNIT_COST) {
+      return fail(422, 'VALIDATION_ERROR', `unitCost must be >= 0 and <= ${MAX_PO_UNIT_COST}`);
+    }
+    if (!withinScale(item.unitCost, 4)) {
+      return fail(422, 'VALIDATION_ERROR', 'unitCost allows at most 4 decimal places');
+    }
+  }
+
+  const expectedDate = input.expectedDate ? new Date(input.expectedDate) : null;
+
+  return getDb().transaction(async (tx) => {
+    const po = await lockPo(tx, orgId, poId);
+    if (!po) return fail(404, 'NOT_FOUND', 'Purchase order not found');
+    if (po.status !== 'draft') {
+      return fail(409, 'INVALID_STATE_TRANSITION', 'Only draft purchase orders can be edited');
+    }
+
+    const [supplier] = await tx
+      .select({ isActive: schema.suppliers.isActive })
+      .from(schema.suppliers)
+      .where(
+        and(
+          eq(schema.suppliers.organizationId, orgId),
+          eq(schema.suppliers.id, input.supplierId),
+        ),
+      )
+      .limit(1)
+      .for('share');
+    if (!supplier) return fail(404, 'NOT_FOUND', 'Supplier not found');
+    if (!supplier.isActive) return fail(409, 'SUPPLIER_INACTIVE', 'Supplier is inactive');
+
+    const [warehouse] = await tx
+      .select({ id: schema.warehouses.id, isActive: schema.warehouses.isActive })
+      .from(schema.warehouses)
+      .where(
+        and(
+          eq(schema.warehouses.organizationId, orgId),
+          eq(schema.warehouses.id, input.warehouseId),
+        ),
+      )
+      .limit(1);
+    if (!warehouse) return fail(404, 'NOT_FOUND', 'Warehouse not found');
+    if (!warehouse.isActive) return fail(409, 'CONFLICT', 'Warehouse is inactive');
+
+    const productIds = [...new Set(input.items.map((i) => i.productId))];
+    const products = await tx
+      .select({ id: schema.products.id, status: schema.products.status })
+      .from(schema.products)
+      .where(
+        and(eq(schema.products.organizationId, orgId), inArray(schema.products.id, productIds)),
+      );
+    if (products.length !== productIds.length) {
+      return fail(404, 'NOT_FOUND', 'Product not found');
+    }
+    if (products.some((p) => p.status !== 'active')) {
+      return fail(409, 'CONFLICT', 'One or more products are inactive');
+    }
+
+    const [updated] = await tx
+      .update(schema.purchaseOrders)
+      .set({
+        supplierId: input.supplierId,
+        warehouseId: input.warehouseId,
+        expectedDate,
+      })
+      .where(eq(schema.purchaseOrders.id, po.id))
+      .returning();
+
+    await tx
+      .delete(schema.purchaseOrderItems)
+      .where(eq(schema.purchaseOrderItems.purchaseOrderId, po.id));
+
+    await tx.insert(schema.purchaseOrderItems).values(
+      input.items.map((i) => ({
+        organizationId: orgId,
+        purchaseOrderId: po.id,
+        productId: i.productId,
+        quantity: String(i.orderedQuantity),
+        unitCost: String(i.unitCost),
+      })),
+    );
+
+    await audit.log(
+      {
+        organizationId: orgId,
+        userId,
+        action: 'PURCHASE_ORDER_UPDATED',
+        entityType: 'purchase_order',
+        entityId: po.id,
+        metadata: { documentNo: po.documentNo, itemCount: input.items.length },
+      },
+      tx,
+    );
+
+    return ok(updated!);
+  });
 }
 
 export async function getPurchaseOrder(orgId: string, poId: string): Promise<Result<PurchaseOrderDetail>> {

@@ -148,7 +148,9 @@ export class TransferService {
         (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId, ['createdAt', 'updatedAt', 'dispatchedAt', 'receivedAt']),
       );
       if (cached) return cached;
-      if (transfer.status !== 'draft') throw new TransferError(400, 'INVALID_STATE', 'Only draft transfers can be dispatched');
+      if (transfer.status !== 'draft' && transfer.status !== 'approved') {
+        throw new TransferError(400, 'INVALID_STATE', 'Only draft or approved transfers can be dispatched');
+      }
 
       // Check destination state here; postStockMovements locks both warehouses
       // after all product locks, preserving the stock lock order (F10).
@@ -369,8 +371,8 @@ export class TransferService {
         (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId, ['createdAt', 'updatedAt', 'dispatchedAt', 'receivedAt']),
       );
       if (cached) return cached;
-      if (transfer.status !== 'draft') {
-        throw new TransferError(409, 'INVALID_STATE_TRANSITION', 'Only draft transfers can be cancelled');
+      if (transfer.status !== 'draft' && transfer.status !== 'submitted' && transfer.status !== 'approved') {
+        throw new TransferError(409, 'INVALID_STATE_TRANSITION', 'Only draft, submitted, or approved transfers can be cancelled');
       }
 
       const [updated] = await tx.update(schema.stockTransfers)
@@ -412,5 +414,122 @@ export class TransferService {
       }
       throw error;
     }
+  }
+
+  static async submit(id: string, userId: string, organizationId: string) {
+    return getDb().transaction(async (tx) => {
+      const [transfer] = await tx
+        .select()
+        .from(schema.stockTransfers)
+        .where(and(eq(schema.stockTransfers.id, id), eq(schema.stockTransfers.organizationId, organizationId)))
+        .limit(1)
+        .for('update');
+      if (!transfer) throw new TransferError(404, 'NOT_FOUND', 'Transfer not found');
+      if (transfer.status !== 'draft') throw new TransferError(409, 'INVALID_STATE_TRANSITION', 'Only draft transfers can be submitted');
+      if (transfer.createdBy !== userId) throw new TransferError(403, 'FORBIDDEN', 'Only the creator can submit this transfer');
+
+      const [updated] = await tx
+        .update(schema.stockTransfers)
+        .set({ status: 'submitted', updatedAt: new Date() })
+        .where(eq(schema.stockTransfers.id, id))
+        .returning();
+
+      await tx.insert(schema.stockTransferEvents).values({
+        organizationId,
+        stockTransferId: transfer.id,
+        eventType: 'submitted',
+        payload: { submittedBy: userId },
+        createdBy: userId,
+      });
+
+      await this.audit.log({
+        organizationId,
+        userId,
+        action: 'TRANSFER_SUBMITTED',
+        entityType: 'stock_transfer',
+        entityId: transfer.id,
+        metadata: { documentNo: transfer.documentNo },
+      }, tx);
+
+      return updated!;
+    });
+  }
+
+  static async approve(id: string, userId: string, organizationId: string) {
+    return getDb().transaction(async (tx) => {
+      const [transfer] = await tx
+        .select()
+        .from(schema.stockTransfers)
+        .where(and(eq(schema.stockTransfers.id, id), eq(schema.stockTransfers.organizationId, organizationId)))
+        .limit(1)
+        .for('update');
+      if (!transfer) throw new TransferError(404, 'NOT_FOUND', 'Transfer not found');
+      if (transfer.status !== 'submitted') throw new TransferError(409, 'INVALID_STATE_TRANSITION', 'Only submitted transfers can be approved');
+      if (transfer.createdBy === userId) throw new TransferError(409, 'SELF_APPROVAL_BLOCKED', 'Creator cannot approve their own transfer');
+
+      const [updated] = await tx
+        .update(schema.stockTransfers)
+        .set({ status: 'approved', updatedAt: new Date() })
+        .where(eq(schema.stockTransfers.id, id))
+        .returning();
+
+      await tx.insert(schema.stockTransferEvents).values({
+        organizationId,
+        stockTransferId: transfer.id,
+        eventType: 'approved',
+        payload: { approvedBy: userId },
+        createdBy: userId,
+      });
+
+      await this.audit.log({
+        organizationId,
+        userId,
+        action: 'TRANSFER_APPROVED',
+        entityType: 'stock_transfer',
+        entityId: transfer.id,
+        metadata: { documentNo: transfer.documentNo },
+      }, tx);
+
+      return updated!;
+    });
+  }
+
+  static async reject(id: string, userId: string, organizationId: string, reason: string) {
+    if (!reason.trim()) throw new TransferError(422, 'VALIDATION_ERROR', 'Rejection reason is required');
+    return getDb().transaction(async (tx) => {
+      const [transfer] = await tx
+        .select()
+        .from(schema.stockTransfers)
+        .where(and(eq(schema.stockTransfers.id, id), eq(schema.stockTransfers.organizationId, organizationId)))
+        .limit(1)
+        .for('update');
+      if (!transfer) throw new TransferError(404, 'NOT_FOUND', 'Transfer not found');
+      if (transfer.status !== 'submitted') throw new TransferError(409, 'INVALID_STATE_TRANSITION', 'Only submitted transfers can be rejected');
+
+      const [updated] = await tx
+        .update(schema.stockTransfers)
+        .set({ status: 'rejected', updatedAt: new Date() })
+        .where(eq(schema.stockTransfers.id, id))
+        .returning();
+
+      await tx.insert(schema.stockTransferEvents).values({
+        organizationId,
+        stockTransferId: transfer.id,
+        eventType: 'rejected',
+        payload: { rejectedBy: userId, reason: reason.trim() },
+        createdBy: userId,
+      });
+
+      await this.audit.log({
+        organizationId,
+        userId,
+        action: 'TRANSFER_REJECTED',
+        entityType: 'stock_transfer',
+        entityId: transfer.id,
+        metadata: { documentNo: transfer.documentNo, reason: reason.trim() },
+      }, tx);
+
+      return updated!;
+    });
   }
 }

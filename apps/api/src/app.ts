@@ -13,6 +13,8 @@ import { transferRoutes, transferV1Routes } from './routes/transfers.js';
 import { stockCountRoutes } from './routes/stock-counts.js';
 import { reportRoutes } from './routes/reports.js';
 import { auditRoutes } from './routes/audit.js';
+import { inventoryRoutes } from './routes/inventory.js';
+import { organizationRoutes } from './routes/organizations.js';
 import { userApprovalRoutes } from './routes/users.js';
 import { AuthError } from './auth/service.js';
 import {
@@ -258,6 +260,8 @@ export function createApp(options: CreateAppOptions = {}) {
     .use(stockCountRoutes)
     .use(reportRoutes)
     .use(auditRoutes)
+    .use(inventoryRoutes)
+    .use(organizationRoutes)
     .use(userApprovalRoutes)
     .get('/api/v1', () => ({ success: true, data: { service: 'stockflow-api', version: 'v1' } }));
 }

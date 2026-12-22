@@ -120,6 +120,110 @@ export function createAdjustmentRoutes(prefix: string) {
       return { success: false, error: { code: 'BAD_REQUEST', message: 'Invalid adjustment request' } };
     }
   }, { params: t.Object({ id: uuid }) })
+  .post('/:id/submit', async ({ params, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('adjustment', session.activeOrganizationId, params.id)
+      : undefined;
+    const authResult = await authorize({
+      userId: session.userId,
+      organizationHeader: session.activeOrganizationId,
+      permission: 'inventory.adjust.create',
+      branchId,
+    });
+    if (!('access' in authResult)) {
+      set.status = 403;
+      return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
+    }
+    try {
+      const result = await AdjustmentService.submit(params.id, session.userId, session.activeOrganizationId!);
+      return { success: true, data: result };
+    } catch (e: unknown) {
+      set.status = e instanceof Error && e.message === 'Adjustment not found' ? 404 : 400;
+      return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Invalid request' } };
+    }
+  }, { params: t.Object({ id: uuid }) })
+  .post('/:id/approve', async ({ params, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('adjustment', session.activeOrganizationId, params.id)
+      : undefined;
+    const authResult = await authorize({
+      userId: session.userId,
+      organizationHeader: session.activeOrganizationId,
+      permission: 'inventory.adjust.approve',
+      branchId,
+    });
+    if (!('access' in authResult)) {
+      set.status = 403;
+      return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
+    }
+    try {
+      const result = await AdjustmentService.approve(params.id, session.userId, session.activeOrganizationId!);
+      return { success: true, data: result };
+    } catch (e: unknown) {
+      set.status = e instanceof Error && e.message === 'Adjustment not found' ? 404 : 400;
+      return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Invalid request' } };
+    }
+  }, { params: t.Object({ id: uuid }) })
+  .post('/:id/reject', async ({ params, body, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('adjustment', session.activeOrganizationId, params.id)
+      : undefined;
+    const authResult = await authorize({
+      userId: session.userId,
+      organizationHeader: session.activeOrganizationId,
+      permission: 'inventory.adjust.approve',
+      branchId,
+    });
+    if (!('access' in authResult)) {
+      set.status = 403;
+      return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
+    }
+    try {
+      const result = await AdjustmentService.reject(params.id, session.userId, session.activeOrganizationId!, body.reason);
+      return { success: true, data: result };
+    } catch (e: unknown) {
+      set.status = e instanceof Error && e.message === 'Adjustment not found' ? 404 : 400;
+      return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Invalid request' } };
+    }
+  }, { params: t.Object({ id: uuid }), body: t.Object({ reason: t.String({ minLength: 1, maxLength: 500 }) }) })
+  .post('/:id/cancel', async ({ params, session, authError, set }) => {
+    if (!session) {
+      set.status = authError?.status ?? 401;
+      return { success: false, error: { code: authError?.code ?? 'UNAUTHORIZED', message: authError?.message ?? 'Authentication required' } };
+    }
+    const branchId = session.activeOrganizationId
+      ? await resolveEntityBranch('adjustment', session.activeOrganizationId, params.id)
+      : undefined;
+    const authResult = await authorize({
+      userId: session.userId,
+      organizationHeader: session.activeOrganizationId,
+      permission: 'inventory.adjust.create',
+      branchId,
+    });
+    if (!('access' in authResult)) {
+      set.status = 403;
+      return { success: false, error: { code: 'FORBIDDEN', message: 'Permission denied' } };
+    }
+    try {
+      const result = await AdjustmentService.cancel(params.id, session.userId, session.activeOrganizationId!);
+      return { success: true, data: result };
+    } catch (e: unknown) {
+      set.status = e instanceof Error && e.message === 'Adjustment not found' ? 404 : 400;
+      return { success: false, error: { code: 'BAD_REQUEST', message: e instanceof Error ? e.message : 'Invalid request' } };
+    }
+  }, { params: t.Object({ id: uuid }) })
   .get('/', async ({ session, authError, set }) => {
     if (!session) {
       set.status = authError?.status ?? 401;

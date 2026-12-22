@@ -37,7 +37,10 @@ export function TransfersPage() {
     { productId: '', qty: '1' },
   ]);
   const [formError, setFormError] = useState<string | null>(null);
-  const [confirmOp, setConfirmOp] = useState<{ tr: TransferRow; op: 'dispatch' | 'receive' | 'cancel' } | null>(null);
+  const [confirmOp, setConfirmOp] = useState<{ tr: TransferRow; op: 'submit' | 'approve' | 'dispatch' | 'receive' | 'cancel' } | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<TransferRow | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const transfers = useQuery({
@@ -95,7 +98,7 @@ export function TransfersPage() {
   });
 
   const action = useMutation({
-    mutationFn: ({ id, op }: { id: string; op: 'dispatch' | 'receive' | 'cancel' }) =>
+    mutationFn: ({ id, op }: { id: string; op: 'submit' | 'approve' | 'dispatch' | 'receive' | 'cancel' }) =>
       apiRequest(`/api/v1/transfers/${id}/${op}`, { method: 'POST', body: JSON.stringify({}) }),
     onSuccess: (_data, vars) => {
       setConfirmOp(null);
@@ -104,6 +107,24 @@ export function TransfersPage() {
     },
     onError: (err) => {
       pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
+    },
+  });
+
+  const rejectTransfer = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      apiRequest(`/api/v1/transfers/${id}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }),
+    onSuccess: () => {
+      setRejectTarget(null);
+      setRejectReason('');
+      setRejectError(null);
+      pushToast('Transfer rejected', 'success');
+      void qc.invalidateQueries({ queryKey: ['transfers'] });
+    },
+    onError: (err) => {
+      setRejectError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
     },
   });
 
@@ -168,7 +189,38 @@ export function TransfersPage() {
               <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
                 {tr.status === 'draft' && (
                   <>
-                    <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ tr, op: 'dispatch' })}>
+                    <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ tr, op: 'submit' })}>
+                      Submit
+                    </Button>
+                    <Button size="sm" variant="danger" onClick={() => setConfirmOp({ tr, op: 'cancel' })}>
+                      Cancel
+                    </Button>
+                  </>
+                )}
+                {tr.status === 'submitted' && (
+                  <>
+                    <Button size="sm" variant="primary" onClick={() => setConfirmOp({ tr, op: 'approve' })}>
+                      Approve
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => {
+                        setRejectReason('');
+                        setRejectError(null);
+                        setRejectTarget(tr);
+                      }}
+                    >
+                      Reject
+                    </Button>
+                    <Button size="sm" variant="danger" onClick={() => setConfirmOp({ tr, op: 'cancel' })}>
+                      Cancel
+                    </Button>
+                  </>
+                )}
+                {tr.status === 'approved' && (
+                  <>
+                    <Button size="sm" variant="primary" onClick={() => setConfirmOp({ tr, op: 'dispatch' })}>
                       Dispatch
                     </Button>
                     <Button size="sm" variant="danger" onClick={() => setConfirmOp({ tr, op: 'cancel' })}>
@@ -280,6 +332,50 @@ export function TransfersPage() {
             </div>
           )}
         </form>
+      </Drawer>
+
+      <Drawer
+        open={rejectTarget !== null}
+        onClose={() => setRejectTarget(null)}
+        title={rejectTarget ? `Reject ${rejectTarget.documentNo}` : 'Reject Transfer'}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setRejectTarget(null)}>
+              {t('cancel')}
+            </Button>
+            <Button
+              variant="danger"
+              loading={rejectTransfer.isPending}
+              onClick={() => {
+                if (!rejectTarget) return;
+                if (!rejectReason.trim()) {
+                  setRejectError('Rejection reason is required');
+                  return;
+                }
+                rejectTransfer.mutate({ id: rejectTarget.id, reason: rejectReason.trim() });
+              }}
+            >
+              Reject Transfer
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <Input
+            label="Rejection Reason *"
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="Explain why this transfer is rejected"
+          />
+          {rejectError && (
+            <div
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
+            >
+              {rejectError}
+            </div>
+          )}
+        </div>
       </Drawer>
 
       <DocumentDetailDrawer

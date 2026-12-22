@@ -38,6 +38,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     groupKey: 'groupWarehouseOps',
     items: [
+      { to: '/inventory', key: 'navInventory', permission: 'inventory.read' },
       { to: '/transfers', key: 'navTransfers', permission: 'transfer.read' },
       { to: '/stock-counts', key: 'navStockCounts', permission: 'count.read' },
       { to: '/adjustments', key: 'navAdjustments', permission: 'inventory.read' },

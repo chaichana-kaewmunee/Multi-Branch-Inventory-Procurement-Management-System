@@ -33,7 +33,10 @@ export function AdjustmentsPage() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [postTarget, setPostTarget] = useState<CreatedAdjustment | null>(null);
+  const [confirmOp, setConfirmOp] = useState<{ adj: CreatedAdjustment; op: 'submit' | 'approve' | 'post' | 'cancel' } | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<CreatedAdjustment | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState<string | null>(null);
   const [warehouseId, setWarehouseId] = useState('');
   const [adjItems, setAdjItems] = useState<Array<{ productId: string; quantityChange: string }>>([
     { productId: '', quantityChange: '1' },
@@ -89,15 +92,34 @@ export function AdjustmentsPage() {
     },
   });
 
-  const postAdj = useMutation({
-    mutationFn: (id: string) => apiRequest(`/api/v1/adjustments/${id}/post`, { method: 'POST', body: JSON.stringify({}) }),
-    onSuccess: () => {
-      setPostTarget(null);
-      pushToast('Stock adjustment posted to ledger', 'success');
+  const actionAdj = useMutation({
+    mutationFn: ({ id, op }: { id: string; op: 'submit' | 'approve' | 'post' | 'cancel' }) =>
+      apiRequest(`/api/v1/adjustments/${id}/${op}`, { method: 'POST', body: JSON.stringify({}) }),
+    onSuccess: (_data, vars) => {
+      setConfirmOp(null);
+      pushToast(`Adjustment ${vars.op} succeeded`, 'success');
       void qc.invalidateQueries({ queryKey: ['adjustments'] });
     },
     onError: (err) => {
       pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
+    },
+  });
+
+  const rejectAdj = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      apiRequest(`/api/v1/adjustments/${id}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }),
+    onSuccess: () => {
+      setRejectTarget(null);
+      setRejectReason('');
+      setRejectError(null);
+      pushToast('Adjustment rejected', 'success');
+      void qc.invalidateQueries({ queryKey: ['adjustments'] });
+    },
+    onError: (err) => {
+      setRejectError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
     },
   });
 
@@ -165,16 +187,46 @@ export function AdjustmentsPage() {
             key: 'actions',
             header: t('actions'),
             align: 'right',
-            render: (r) =>
-              r.status !== 'posted' ? (
-                <div className="inline-flex" onClick={(e) => e.stopPropagation()}>
-                  <Button size="sm" variant="primary" onClick={() => setPostTarget(r)}>
+            render: (r) => (
+              <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+                {r.status === 'draft' && (
+                  <>
+                    <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ adj: r, op: 'submit' })}>
+                      Submit
+                    </Button>
+                    <Button size="sm" variant="danger" onClick={() => setConfirmOp({ adj: r, op: 'cancel' })}>
+                      Cancel
+                    </Button>
+                  </>
+                )}
+                {r.status === 'submitted' && (
+                  <>
+                    <Button size="sm" variant="primary" onClick={() => setConfirmOp({ adj: r, op: 'approve' })}>
+                      Approve
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => {
+                        setRejectReason('');
+                        setRejectError(null);
+                        setRejectTarget(r);
+                      }}
+                    >
+                      Reject
+                    </Button>
+                    <Button size="sm" variant="danger" onClick={() => setConfirmOp({ adj: r, op: 'cancel' })}>
+                      Cancel
+                    </Button>
+                  </>
+                )}
+                {r.status === 'approved' && (
+                  <Button size="sm" variant="primary" onClick={() => setConfirmOp({ adj: r, op: 'post' })}>
                     Post
                   </Button>
-                </div>
-              ) : (
-                <span className="text-xs text-[var(--ink-subtle)]">—</span>
-              ),
+                )}
+              </div>
+            ),
           },
         ]}
       />
@@ -270,6 +322,50 @@ export function AdjustmentsPage() {
         </form>
       </Drawer>
 
+      <Drawer
+        open={rejectTarget !== null}
+        onClose={() => setRejectTarget(null)}
+        title={rejectTarget ? `Reject ${rejectTarget.documentNo ?? rejectTarget.id.slice(0, 8)}` : 'Reject Adjustment'}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setRejectTarget(null)}>
+              {t('cancel')}
+            </Button>
+            <Button
+              variant="danger"
+              loading={rejectAdj.isPending}
+              onClick={() => {
+                if (!rejectTarget) return;
+                if (!rejectReason.trim()) {
+                  setRejectError('Rejection reason is required');
+                  return;
+                }
+                rejectAdj.mutate({ id: rejectTarget.id, reason: rejectReason.trim() });
+              }}
+            >
+              Reject Adjustment
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <Input
+            label="Rejection Reason *"
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="Explain why this adjustment is rejected"
+          />
+          {rejectError && (
+            <div
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
+            >
+              {rejectError}
+            </div>
+          )}
+        </div>
+      </Drawer>
+
       <DocumentDetailDrawer
         open={selectedId !== null}
         onClose={() => setSelectedId(null)}
@@ -278,14 +374,14 @@ export function AdjustmentsPage() {
       />
 
       <ConfirmDialog
-        open={postTarget !== null}
-        title="Post Stock Adjustment"
-        description={postTarget ? `${postTarget.documentNo ?? postTarget.id.slice(0, 8)} — ${postTarget.reason}` : ''}
-        confirmLabel="Post"
-        loading={postAdj.isPending}
-        onCancel={() => setPostTarget(null)}
+        open={confirmOp !== null}
+        title={confirmOp ? `${confirmOp.op.toUpperCase()} Stock Adjustment` : ''}
+        description={confirmOp ? `${confirmOp.adj.documentNo ?? confirmOp.adj.id.slice(0, 8)} — ${confirmOp.adj.reason}` : ''}
+        confirmLabel={confirmOp ? confirmOp.op : t('confirm')}
+        loading={actionAdj.isPending}
+        onCancel={() => setConfirmOp(null)}
         onConfirm={() => {
-          if (postTarget) postAdj.mutate(postTarget.id);
+          if (confirmOp) actionAdj.mutate({ id: confirmOp.adj.id, op: confirmOp.op });
         }}
       />
     </section>

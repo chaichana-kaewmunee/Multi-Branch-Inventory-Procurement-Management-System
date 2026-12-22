@@ -12,6 +12,7 @@ import {
   getPurchaseOrder,
   listPurchaseOrders,
   transitionPurchaseOrder,
+  updatePurchaseOrder,
 } from '../procurement/purchase-order-service.js';
 import { idempotencyContextFromRequest } from '../idempotency.js';
 
@@ -140,6 +141,48 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
     },
     { params: t.Object({ id: uuid }) },
   )
+  .patch(
+    '/purchase-orders/:id',
+    async ({ params, body, request, set }) => {
+      const g = await gate(request, 'purchase.update');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const existingBranchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
+      if (!g.isOrgWide && existingBranchId && !g.branchIds.has(existingBranchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const targetBranchId = await resolveWarehouseBranch(g.orgId, body.warehouseId);
+      if (!g.isOrgWide && targetBranchId && !g.branchIds.has(targetBranchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const r = await updatePurchaseOrder(g.orgId, g.userId, params.id, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    {
+      params: t.Object({ id: uuid }),
+      body: t.Object({
+        supplierId: uuid,
+        warehouseId: uuid,
+        expectedDate: t.Optional(t.String({ format: 'date' })),
+        items: t.Array(
+          t.Object({
+            productId: uuid,
+            orderedQuantity: t.Number({ exclusiveMinimum: 0, maximum: 9_000_000_000_000 }),
+            unitCost: t.Number({ minimum: 0, maximum: 900_000_000_000 }),
+          }),
+          { minItems: 1, maxItems: 100 },
+        ),
+      }),
+    },
+  )
   .post(
     '/purchase-orders/:id/submit',
     async ({ params, request, set }) => {
@@ -167,6 +210,48 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
     },
     { params: t.Object({ id: uuid }) },
   )
+  .patch(
+    '/purchase-orders/:id',
+    async ({ params, body, request, set }) => {
+      const g = await gate(request, 'purchase.update');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const existingBranchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
+      if (!g.isOrgWide && existingBranchId && !g.branchIds.has(existingBranchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const targetBranchId = await resolveWarehouseBranch(g.orgId, body.warehouseId);
+      if (!g.isOrgWide && targetBranchId && !g.branchIds.has(targetBranchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const r = await updatePurchaseOrder(g.orgId, g.userId, params.id, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    {
+      params: t.Object({ id: uuid }),
+      body: t.Object({
+        supplierId: uuid,
+        warehouseId: uuid,
+        expectedDate: t.Optional(t.String({ format: 'date' })),
+        items: t.Array(
+          t.Object({
+            productId: uuid,
+            orderedQuantity: t.Number({ exclusiveMinimum: 0, maximum: 9_000_000_000_000 }),
+            unitCost: t.Number({ minimum: 0, maximum: 900_000_000_000 }),
+          }),
+          { minItems: 1, maxItems: 100 },
+        ),
+      }),
+    },
+  )
   .post(
     '/purchase-orders/:id/approve',
     async ({ params, request, set }) => {
@@ -193,6 +278,48 @@ export const purchaseOrderRoutes = new Elysia({ prefix: '/api/v1' })
       return { success: true, data: r.value };
     },
     { params: t.Object({ id: uuid }) },
+  )
+  .patch(
+    '/purchase-orders/:id',
+    async ({ params, body, request, set }) => {
+      const g = await gate(request, 'purchase.update');
+      if (!g.ok) {
+        set.status = g.status;
+        return g.body;
+      }
+      const existingBranchId = await resolveEntityBranch('purchase_order', g.orgId, params.id);
+      if (!g.isOrgWide && existingBranchId && !g.branchIds.has(existingBranchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const targetBranchId = await resolveWarehouseBranch(g.orgId, body.warehouseId);
+      if (!g.isOrgWide && targetBranchId && !g.branchIds.has(targetBranchId)) {
+        set.status = 403;
+        return errorBody('FORBIDDEN', 'Branch out of scope');
+      }
+      const r = await updatePurchaseOrder(g.orgId, g.userId, params.id, body);
+      if (!r.ok) {
+        set.status = r.error.status;
+        return errorBody(r.error.code, r.error.message);
+      }
+      return { success: true, data: r.value };
+    },
+    {
+      params: t.Object({ id: uuid }),
+      body: t.Object({
+        supplierId: uuid,
+        warehouseId: uuid,
+        expectedDate: t.Optional(t.String({ format: 'date' })),
+        items: t.Array(
+          t.Object({
+            productId: uuid,
+            orderedQuantity: t.Number({ exclusiveMinimum: 0, maximum: 9_000_000_000_000 }),
+            unitCost: t.Number({ minimum: 0, maximum: 900_000_000_000 }),
+          }),
+          { minItems: 1, maxItems: 100 },
+        ),
+      }),
+    },
   )
   .post(
     '/purchase-orders/:id/reject',

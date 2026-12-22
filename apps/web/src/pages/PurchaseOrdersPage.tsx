@@ -35,6 +35,7 @@ export function PurchaseOrdersPage() {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingPoId, setEditingPoId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmOp, setConfirmOp] = useState<{ po: PurchaseOrderRow; action: 'submit' | 'approve' | 'cancel' } | null>(null);
   const [rejectTarget, setRejectTarget] = useState<PurchaseOrderRow | null>(null);
@@ -78,33 +79,70 @@ export function PurchaseOrdersPage() {
   const warehouseList = (warehouses.data ?? []).filter((w) => w.isActive);
   const productList = (products.data?.items ?? []).filter((p) => p.status === 'active');
 
-  const createPo = useMutation({
-    mutationFn: () =>
-      apiRequest('/api/v1/purchase-orders', {
+  const savePo = useMutation({
+    mutationFn: () => {
+      const payload = {
+        supplierId: supplierId || supplierList[0]?.id,
+        warehouseId: warehouseId || warehouseList[0]?.id,
+        expectedDate: expectedDate || undefined,
+        items: poItems.map((row) => ({
+          productId: row.productId || productList[0]?.id,
+          orderedQuantity: Number(row.orderedQuantity),
+          unitCost: Number(row.unitCost),
+        })),
+      };
+      if (editingPoId) {
+        return apiRequest(`/api/v1/purchase-orders/${editingPoId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      }
+      return apiRequest('/api/v1/purchase-orders', {
         method: 'POST',
-        body: JSON.stringify({
-          supplierId: supplierId || supplierList[0]?.id,
-          warehouseId: warehouseId || warehouseList[0]?.id,
-          expectedDate: expectedDate || undefined,
-          items: poItems.map((row) => ({
-            productId: row.productId || productList[0]?.id,
-            orderedQuantity: Number(row.orderedQuantity),
-            unitCost: Number(row.unitCost),
-          })),
-        }),
-      }),
+        body: JSON.stringify(payload),
+      });
+    },
     onSuccess: () => {
       setFormError(null);
       setDrawerOpen(false);
+      setEditingPoId(null);
       setExpectedDate('');
       setPoItems([{ productId: '', orderedQuantity: '10', unitCost: '100' }]);
-      pushToast('Draft PO created', 'success');
+      pushToast(editingPoId ? 'Draft PO updated' : 'Draft PO created', 'success');
       void qc.invalidateQueries({ queryKey: ['purchase-orders'] });
     },
     onError: (err) => {
       setFormError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
     },
   });
+
+  async function startEditPo(po: PurchaseOrderRow) {
+    setFormError(null);
+    setEditingPoId(po.id);
+    setDrawerOpen(true);
+    try {
+      const detail = await apiRequest<{
+        supplierId: string;
+        warehouseId: string;
+        expectedDate: string | null;
+        items: Array<{ productId: string; quantity: string; unitCost: string }>;
+      }>(`/api/v1/purchase-orders/${po.id}`);
+      setSupplierId(detail.supplierId);
+      setWarehouseId(detail.warehouseId);
+      setExpectedDate(detail.expectedDate ? detail.expectedDate.slice(0, 10) : '');
+      setPoItems(
+        detail.items.length > 0
+          ? detail.items.map((it) => ({
+              productId: it.productId,
+              orderedQuantity: String(it.quantity),
+              unitCost: String(it.unitCost),
+            }))
+          : [{ productId: '', orderedQuantity: '10', unitCost: '100' }],
+      );
+    } catch (err) {
+      setFormError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+    }
+  }
 
   const transition = useMutation({
     mutationFn: ({ id, action }: { id: string; action: 'submit' | 'approve' | 'cancel' }) =>
@@ -143,7 +181,7 @@ export function PurchaseOrdersPage() {
       setFormError('Each item requires quantity > 0 and unit cost >= 0');
       return;
     }
-    createPo.mutate();
+    savePo.mutate();
   }
 
   return (
@@ -173,6 +211,9 @@ export function PurchaseOrdersPage() {
           <Button
             size="sm"
             onClick={() => {
+              setEditingPoId(null);
+              setExpectedDate('');
+              setPoItems([{ productId: '', orderedQuantity: '10', unitCost: '100' }]);
               setFormError(null);
               setDrawerOpen(true);
             }}
@@ -213,9 +254,14 @@ export function PurchaseOrdersPage() {
             render: (po) => (
               <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
                 {po.status === 'draft' && (
-                  <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ po, action: 'submit' })}>
-                    Submit
-                  </Button>
+                  <>
+                    <Button size="sm" variant="secondary" onClick={() => void startEditPo(po)}>
+                      Edit
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ po, action: 'submit' })}>
+                      Submit
+                    </Button>
+                  </>
                 )}
                 {po.status === 'submitted' && (
                   <>
@@ -292,15 +338,24 @@ export function PurchaseOrdersPage() {
 
       <Drawer
         open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        title="New Purchase Order"
+        onClose={() => {
+          setDrawerOpen(false);
+          setEditingPoId(null);
+        }}
+        title={editingPoId ? 'Edit Draft Purchase Order' : 'New Purchase Order'}
         footer={
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setDrawerOpen(false)}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDrawerOpen(false);
+                setEditingPoId(null);
+              }}
+            >
               {t('cancel')}
             </Button>
-            <Button type="submit" form="po-form" loading={createPo.isPending}>
-              Create Draft PO
+            <Button type="submit" form="po-form" loading={savePo.isPending}>
+              {editingPoId ? 'Save Draft PO' : 'Create Draft PO'}
             </Button>
           </div>
         }

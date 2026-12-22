@@ -13,6 +13,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { AdjustmentsPage } from './pages/AdjustmentsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { GoodsReceiptsPage } from './pages/GoodsReceiptsPage';
+import { InventoryPage } from './pages/InventoryPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProductsPage } from './pages/ProductsPage';
 import { PurchaseOrdersPage } from './pages/PurchaseOrdersPage';
@@ -82,6 +83,7 @@ const router = createBrowserRouter([
       { path: 'purchase-orders', element: <PurchaseOrdersPage /> },
       { path: 'goods-receipts', element: <GoodsReceiptsPage /> },
       { path: 'transfers', element: <TransfersPage /> },
+      { path: 'inventory', element: <InventoryPage /> },
       { path: 'stock-counts', element: <StockCountsPage /> },
       { path: 'adjustments', element: <AdjustmentsPage /> },
       { path: 'reports', element: <ReportsPage /> },

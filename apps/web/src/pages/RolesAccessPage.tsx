@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Badge, Button, DataTable, Drawer, Select, useToastStore } from '../components/ui';
+import { Badge, Button, DataTable, Drawer, Input, Select, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { hydrateAuth } from '../lib/auth';
 import { useT } from '../lib/i18n';
 
 interface MemberRow {
@@ -31,10 +32,55 @@ export function RolesAccessPage() {
   const [roleName, setRoleName] = useState<string>('staff');
   const [selectedBranches, setSelectedBranches] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  const [orgDrawerOpen, setOrgDrawerOpen] = useState(false);
+  const [orgName, setOrgName] = useState('');
+  const [orgSlug, setOrgSlug] = useState('');
+  const [orgError, setOrgError] = useState<string | null>(null);
 
   const members = useQuery({
     queryKey: ['org-members'],
     queryFn: () => apiRequest<{ items: MemberRow[] }>('/api/v1/users/members'),
+  });
+
+  const myOrgs = useQuery({
+    queryKey: ['my-organizations'],
+    queryFn: () =>
+      apiRequest<{
+        items: Array<{ id: string; name: string; slug: string; membershipStatus: string }>;
+      }>('/api/v1/organizations'),
+  });
+
+  const createOrg = useMutation({
+    mutationFn: () =>
+      apiRequest('/api/v1/organizations', {
+        method: 'POST',
+        body: JSON.stringify({ name: orgName.trim(), slug: orgSlug.trim().toLowerCase() }),
+      }),
+    onSuccess: async () => {
+      setOrgDrawerOpen(false);
+      setOrgName('');
+      setOrgSlug('');
+      setOrgError(null);
+      pushToast('Organization created', 'success');
+      await hydrateAuth();
+      void qc.invalidateQueries({ queryKey: ['my-organizations'] });
+    },
+    onError: (err) => {
+      setOrgError(err instanceof ApiClientError ? err.message : t('errorGeneric'));
+    },
+  });
+
+  const acceptInvite = useMutation({
+    mutationFn: (orgId: string) =>
+      apiRequest(`/api/v1/organizations/${orgId}/accept`, { method: 'POST', body: JSON.stringify({}) }),
+    onSuccess: async () => {
+      pushToast('Invitation accepted', 'success');
+      await hydrateAuth();
+      void qc.invalidateQueries({ queryKey: ['my-organizations'] });
+    },
+    onError: (err) => {
+      pushToast(err instanceof ApiClientError ? err.message : t('errorGeneric'), 'danger');
+    },
   });
 
   const branches = useQuery({
@@ -79,12 +125,43 @@ export function RolesAccessPage() {
 
   return (
     <section className="space-y-4">
-      <div>
-        <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">
-          {t('navRolesAccess')}
-        </h1>
-        <p className="text-xs text-[var(--ink-muted)]">{t('rolesAccessSubtitle')}</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">
+            {t('navRolesAccess')}
+          </h1>
+          <p className="text-xs text-[var(--ink-muted)]">{t('rolesAccessSubtitle')}</p>
+        </div>
+        <Button
+          size="sm"
+          onClick={() => {
+            setOrgName('');
+            setOrgSlug('');
+            setOrgError(null);
+            setOrgDrawerOpen(true);
+          }}
+        >
+          + New Organization
+        </Button>
       </div>
+
+      {(myOrgs.data?.items ?? []).filter((o) => o.membershipStatus === 'invited').length > 0 && (
+        <div className="rounded-[var(--radius-lg)] border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] p-3 text-xs">
+          <div className="font-semibold text-[var(--status-warning-ink)]">Pending Organization Invitations</div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(myOrgs.data?.items ?? [])
+              .filter((o) => o.membershipStatus === 'invited')
+              .map((o) => (
+                <div key={o.id} className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5">
+                  <span className="font-medium text-[var(--ink-primary)]">{o.name}</span>
+                  <Button size="sm" variant="primary" loading={acceptInvite.isPending} onClick={() => acceptInvite.mutate(o.id)}>
+                    Accept
+                  </Button>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       <DataTable
         rows={members.data?.items ?? []}
@@ -190,6 +267,53 @@ export function RolesAccessPage() {
               className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]"
             >
               {formError}
+            </div>
+          )}
+        </form>
+      </Drawer>
+      <Drawer
+        open={orgDrawerOpen}
+        onClose={() => setOrgDrawerOpen(false)}
+        title="New Organization"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setOrgDrawerOpen(false)}>
+              {t('cancel')}
+            </Button>
+            <Button type="submit" form="org-form" loading={createOrg.isPending}>
+              Create Organization
+            </Button>
+          </div>
+        }
+      >
+        <form
+          id="org-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!orgName.trim() || !/^[a-z0-9-]+$/.test(orgSlug.trim().toLowerCase())) {
+              setOrgError('Organization name and lowercase alphanumeric/hyphen slug are required');
+              return;
+            }
+            createOrg.mutate();
+          }}
+          className="space-y-4"
+        >
+          <Input
+            label="Organization Name *"
+            value={orgName}
+            onChange={(e) => setOrgName(e.target.value)}
+            placeholder="Acme Logistics Co."
+          />
+          <Input
+            label="Slug *"
+            value={orgSlug}
+            onChange={(e) => setOrgSlug(e.target.value)}
+            placeholder="acme-logistics"
+            helperText="Lowercase letters, numbers, and hyphens only"
+          />
+          {orgError && (
+            <div role="alert" className="rounded-[var(--radius-md)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-ink)]">
+              {orgError}
             </div>
           )}
         </form>
