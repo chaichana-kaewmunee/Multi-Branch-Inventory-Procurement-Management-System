@@ -13,6 +13,7 @@ import {
   useToastStore,
 } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { useHasPermission } from '../lib/auth';
 import { useT } from '../lib/i18n';
 
 interface WarehouseRow { id: string; code: string; name: string; isActive: boolean }
@@ -30,6 +31,9 @@ export function AdjustmentsPage() {
   const t = useT();
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const canCreate = useHasPermission('inventory.adjust.create');
+  const canApprove = useHasPermission('inventory.adjust.approve');
+  const canPost = useHasPermission('inventory.adjust.post');
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -145,15 +149,17 @@ export function AdjustmentsPage() {
           </h1>
           <p className="text-xs text-[var(--ink-muted)]">{t('adjustmentsSubtitle')}</p>
         </div>
-        <Button
-          size="sm"
-          onClick={() => {
-            setFormError(null);
-            setDrawerOpen(true);
-          }}
-        >
-          + New Adjustment
-        </Button>
+        {canCreate && (
+          <Button
+            size="sm"
+            onClick={() => {
+              setFormError(null);
+              setDrawerOpen(true);
+            }}
+          >
+            + New Adjustment
+          </Button>
+        )}
       </div>
 
       <DataTable
@@ -189,7 +195,7 @@ export function AdjustmentsPage() {
             align: 'right',
             render: (r) => (
               <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-                {r.status === 'draft' && (
+                {r.status === 'draft' && canCreate && (
                   <>
                     <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ adj: r, op: 'submit' })}>
                       Submit
@@ -201,26 +207,32 @@ export function AdjustmentsPage() {
                 )}
                 {r.status === 'submitted' && (
                   <>
-                    <Button size="sm" variant="primary" onClick={() => setConfirmOp({ adj: r, op: 'approve' })}>
-                      Approve
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      onClick={() => {
-                        setRejectReason('');
-                        setRejectError(null);
-                        setRejectTarget(r);
-                      }}
-                    >
-                      Reject
-                    </Button>
-                    <Button size="sm" variant="danger" onClick={() => setConfirmOp({ adj: r, op: 'cancel' })}>
-                      Cancel
-                    </Button>
+                    {canApprove && (
+                      <>
+                        <Button size="sm" variant="primary" onClick={() => setConfirmOp({ adj: r, op: 'approve' })}>
+                          Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => {
+                            setRejectReason('');
+                            setRejectError(null);
+                            setRejectTarget(r);
+                          }}
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    )}
+                    {canCreate && (
+                      <Button size="sm" variant="danger" onClick={() => setConfirmOp({ adj: r, op: 'cancel' })}>
+                        Cancel
+                      </Button>
+                    )}
                   </>
                 )}
-                {r.status === 'approved' && (
+                {r.status === 'approved' && canPost && (
                   <Button size="sm" variant="primary" onClick={() => setConfirmOp({ adj: r, op: 'post' })}>
                     Post
                   </Button>

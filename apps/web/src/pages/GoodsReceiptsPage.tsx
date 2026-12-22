@@ -13,6 +13,7 @@ import {
   useToastStore,
 } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { useHasPermission } from '../lib/auth';
 import { useT } from '../lib/i18n';
 
 interface GoodsReceiptRow {
@@ -50,6 +51,8 @@ export function GoodsReceiptsPage() {
   const t = useT();
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const canCreate = useHasPermission('receiving.create');
+  const canPost = useHasPermission('receiving.post');
 
   const [tab, setTab] = useState<'grn' | 'quarantine'>('grn');
   const [page, setPage] = useState(1);
@@ -246,7 +249,7 @@ export function GoodsReceiptsPage() {
             </button>
           </div>
         </div>
-        {tab === 'grn' && (
+        {tab === 'grn' && canCreate && (
           <Button
             size="sm"
             onClick={() => {
@@ -289,14 +292,18 @@ export function GoodsReceiptsPage() {
             header: t('actions'),
             align: 'right',
             render: (g) =>
-              g.status === 'recorded' ? (
+              g.status === 'recorded' && (canPost || canCreate) ? (
                 <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-                  <Button size="sm" variant="primary" onClick={() => setConfirmOp({ grn: g, op: 'post' })}>
-                    Post
-                  </Button>
-                  <Button size="sm" variant="danger" onClick={() => setConfirmOp({ grn: g, op: 'cancel' })}>
-                    Cancel
-                  </Button>
+                  {canPost && (
+                    <Button size="sm" variant="primary" onClick={() => setConfirmOp({ grn: g, op: 'post' })}>
+                      Post
+                    </Button>
+                  )}
+                  {canCreate && (
+                    <Button size="sm" variant="danger" onClick={() => setConfirmOp({ grn: g, op: 'cancel' })}>
+                      Cancel
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <span className="text-xs text-[var(--ink-subtle)]">—</span>
@@ -344,7 +351,7 @@ export function GoodsReceiptsPage() {
               header: t('actions'),
               align: 'right',
               render: (q) =>
-                q.status === 'open' ? (
+                q.status === 'open' && canPost ? (
                   <Button
                     size="sm"
                     variant="secondary"

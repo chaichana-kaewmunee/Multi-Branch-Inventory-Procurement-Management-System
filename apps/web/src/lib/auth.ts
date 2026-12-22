@@ -45,6 +45,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   clear: () => set({ user: null, activeOrganizationId: null, hydrated: true }),
 }));
 
+export function useHasPermission(permission: string): boolean {
+  const user = useAuthStore((s) => s.user);
+  const activeOrgId = useAuthStore((s) => s.activeOrganizationId);
+  const activeOrg = user?.organizations.find((o) => o.id === activeOrgId);
+  if (!activeOrg?.permissions) return false;
+  return activeOrg.permissions.includes(permission);
+}
+
 export async function hydrateAuth(): Promise<AuthUser | null> {
   try {
     const res = await fetch('/api/v1/auth/me', { credentials: 'include' });

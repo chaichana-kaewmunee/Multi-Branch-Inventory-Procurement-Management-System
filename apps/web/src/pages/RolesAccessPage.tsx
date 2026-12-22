@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, DataTable, Drawer, Input, Select, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
-import { hydrateAuth } from '../lib/auth';
+import { hydrateAuth, useHasPermission } from '../lib/auth';
 import { useT } from '../lib/i18n';
 
 interface MemberRow {
@@ -27,6 +27,7 @@ export function RolesAccessPage() {
   const t = useT();
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const canManageRole = useHasPermission('role.manage');
 
   const [editing, setEditing] = useState<MemberRow | null>(null);
   const [roleName, setRoleName] = useState<string>('staff');
@@ -208,11 +209,14 @@ export function RolesAccessPage() {
             key: 'actions',
             header: t('actions'),
             align: 'right',
-            render: (m) => (
-              <Button size="sm" variant="secondary" onClick={() => startEdit(m)}>
-                Manage
-              </Button>
-            ),
+            render: (m) =>
+              canManageRole ? (
+                <Button size="sm" variant="secondary" onClick={() => startEdit(m)}>
+                  Manage
+                </Button>
+              ) : (
+                <span className="text-xs text-[var(--ink-subtle)]">—</span>
+              ),
           },
         ]}
       />

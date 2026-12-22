@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, DataTable, Drawer, Input, Select, statusToBadgeVariant, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { useHasPermission } from '../lib/auth';
 import { downloadCsv } from '../lib/csv';
 import { useT } from '../lib/i18n';
 
@@ -52,6 +53,7 @@ export function InventoryPage() {
   const t = useT();
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const canReserve = useHasPermission('inventory.adjust.create');
   const [tab, setTab] = useState<'balances' | 'movements' | 'reservations'>('balances');
   const [warehouseId, setWarehouseId] = useState('');
   const [fromDate, setFromDate] = useState('');
@@ -223,16 +225,18 @@ export function InventoryPage() {
             ))}
           </select>
           {tab === 'reservations' ? (
-            <Button
-              size="sm"
-              onClick={() => {
-                setResError(null);
-                setResQty('1');
-                setResDrawerOpen(true);
-              }}
-            >
-              + Reserve Stock
-            </Button>
+            canReserve ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setResError(null);
+                  setResQty('1');
+                  setResDrawerOpen(true);
+                }}
+              >
+                + Reserve Stock
+              </Button>
+            ) : null
           ) : (
             <Button
               size="sm"
@@ -405,7 +409,7 @@ export function InventoryPage() {
               header: t('actions'),
               align: 'right',
               render: (r) =>
-                r.status === 'active' ? (
+                canReserve && r.status === 'active' ? (
                   <Button
                     size="sm"
                     variant="secondary"

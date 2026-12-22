@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, ConfirmDialog, DataTable, Drawer, Input, Select, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { useHasPermission } from '../lib/auth';
 import { downloadCsv } from '../lib/csv';
 import { useT } from '../lib/i18n';
 
@@ -23,6 +24,8 @@ export function WarehousesPage() {
   const t = useT();
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const canManageWh = useHasPermission('warehouse.manage');
+  const canManageBranch = useHasPermission('branch.manage');
 
   const [tab, setTab] = useState<'warehouses' | 'branches'>('warehouses');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -164,20 +167,22 @@ export function WarehousesPage() {
               >
                 Export CSV
               </Button>
-              <Button
-                size="sm"
-                onClick={() => {
-                  setBranchId(branches.data?.[0]?.id ?? '');
-                  setCode('');
-                  setName('');
-                  setFormError(null);
-                  setDrawerOpen(true);
-                }}
-              >
-                + New Warehouse
-              </Button>
+              {canManageWh && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setBranchId(branches.data?.[0]?.id ?? '');
+                    setCode('');
+                    setName('');
+                    setFormError(null);
+                    setDrawerOpen(true);
+                  }}
+                >
+                  + New Warehouse
+                </Button>
+              )}
             </>
-          ) : (
+          ) : canManageBranch ? (
             <Button
               size="sm"
               onClick={() => {
@@ -190,7 +195,7 @@ export function WarehousesPage() {
             >
               + New Branch
             </Button>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -222,7 +227,7 @@ export function WarehousesPage() {
               header: t('actions'),
               align: 'right',
               render: (w) =>
-                w.isActive ? (
+                canManageWh && w.isActive ? (
                   <Button size="sm" variant="danger" onClick={() => setDeactivateTarget(w)}>
                     Deactivate
                   </Button>
@@ -254,21 +259,24 @@ export function WarehousesPage() {
               key: 'actions',
               header: t('actions'),
               align: 'right',
-              render: (b) => (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    setEditingBranch(b);
-                    setBranchCode(b.code);
-                    setBranchName(b.name);
-                    setBranchError(null);
-                    setBranchDrawerOpen(true);
-                  }}
-                >
-                  Edit
-                </Button>
-              ),
+              render: (b) =>
+                canManageBranch ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setEditingBranch(b);
+                      setBranchCode(b.code);
+                      setBranchName(b.name);
+                      setBranchError(null);
+                      setBranchDrawerOpen(true);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                ) : (
+                  <span className="text-xs text-[var(--ink-subtle)]">—</span>
+                ),
             },
           ]}
         />

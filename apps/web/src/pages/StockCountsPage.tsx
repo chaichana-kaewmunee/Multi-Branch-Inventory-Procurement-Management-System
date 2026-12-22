@@ -13,6 +13,7 @@ import {
 } from '../components/ui';
 import { DocumentDetailDrawer } from '../components/DocumentDetailDrawer';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { useHasPermission } from '../lib/auth';
 import { useT } from '../lib/i18n';
 
 interface StockCountRow {
@@ -29,6 +30,9 @@ export function StockCountsPage() {
   const t = useT();
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const canCreate = useHasPermission('count.create');
+  const canUpdate = useHasPermission('count.update');
+  const canReconcile = useHasPermission('count.reconcile');
 
   const [tab, setTab] = useState<'counts' | 'schedules'>('counts');
   const [page, setPage] = useState(1);
@@ -215,16 +219,18 @@ export function StockCountsPage() {
           </div>
         </div>
         {tab === 'counts' ? (
-          <Button
-            size="sm"
-            onClick={() => {
-              setFormError(null);
-              setDrawerOpen(true);
-            }}
-          >
-            + New Stock Count
-          </Button>
-        ) : (
+          canCreate ? (
+            <Button
+              size="sm"
+              onClick={() => {
+                setFormError(null);
+                setDrawerOpen(true);
+              }}
+            >
+              + New Stock Count
+            </Button>
+          ) : null
+        ) : canCreate ? (
           <Button
             size="sm"
             onClick={() => {
@@ -234,7 +240,7 @@ export function StockCountsPage() {
           >
             + New Schedule
           </Button>
-        )}
+        ) : null}
       </div>
 
       {tab === 'counts' ? (
@@ -270,29 +276,33 @@ export function StockCountsPage() {
               <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
                 {(c.status === 'draft' || c.status === 'counting') && (
                   <>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setRecordError(null);
-                        setRecordQty('0');
-                        setBatchCounts({});
-                        setRecordTarget(c);
-                      }}
-                    >
-                      Record Count
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ count: c, op: 'submit' })}>
-                      Submit
-                    </Button>
+                    {canUpdate && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setRecordError(null);
+                          setRecordQty('0');
+                          setBatchCounts({});
+                          setRecordTarget(c);
+                        }}
+                      >
+                        Record Count
+                      </Button>
+                    )}
+                    {canCreate && (
+                      <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ count: c, op: 'submit' })}>
+                        Submit
+                      </Button>
+                    )}
                   </>
                 )}
-                {c.status === 'submitted' && (
+                {c.status === 'submitted' && canReconcile && (
                   <Button size="sm" variant="primary" onClick={() => setConfirmOp({ count: c, op: 'reconcile' })}>
                     Reconcile
                   </Button>
                 )}
-                {['draft', 'counting', 'submitted'].includes(c.status) && (
+                {['draft', 'counting', 'submitted'].includes(c.status) && canCreate && (
                   <Button size="sm" variant="danger" onClick={() => setConfirmOp({ count: c, op: 'cancel' })}>
                     Cancel
                   </Button>
@@ -341,11 +351,14 @@ export function StockCountsPage() {
               key: 'actions',
               header: t('actions'),
               align: 'right',
-              render: (s) => (
-                <Button size="sm" variant="primary" loading={runSchedule.isPending} onClick={() => runSchedule.mutate(s.id)}>
-                  Run Now
-                </Button>
-              ),
+              render: (s) =>
+                canCreate ? (
+                  <Button size="sm" variant="primary" loading={runSchedule.isPending} onClick={() => runSchedule.mutate(s.id)}>
+                    Run Now
+                  </Button>
+                ) : (
+                  <span className="text-xs text-[var(--ink-subtle)]">—</span>
+                ),
             },
           ]}
         />

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, ConfirmDialog, DataTable, Drawer, Input, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { useHasPermission } from '../lib/auth';
 import { downloadCsv } from '../lib/csv';
 import { useT } from '../lib/i18n';
 
@@ -17,6 +18,7 @@ export function SuppliersPage() {
   const t = useT();
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const canManage = useHasPermission('supplier.manage');
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -125,9 +127,11 @@ export function SuppliersPage() {
           >
             Export CSV
           </Button>
-          <Button size="sm" onClick={startCreate}>
-            + New Supplier
-          </Button>
+          {canManage && (
+            <Button size="sm" onClick={startCreate}>
+              + New Supplier
+            </Button>
+          )}
         </div>
       </div>
 
@@ -162,18 +166,21 @@ export function SuppliersPage() {
             key: 'actions',
             header: t('actions'),
             align: 'right',
-            render: (s) => (
-              <div className="inline-flex gap-1.5">
-                <Button size="sm" variant="secondary" onClick={() => startEdit(s)}>
-                  Edit
-                </Button>
-                {s.isActive && (
-                  <Button size="sm" variant="danger" onClick={() => setDeactivateTarget(s)}>
-                    Deactivate
+            render: (s) =>
+              canManage ? (
+                <div className="inline-flex gap-1.5">
+                  <Button size="sm" variant="secondary" onClick={() => startEdit(s)}>
+                    Edit
                   </Button>
-                )}
-              </div>
-            ),
+                  {s.isActive && (
+                    <Button size="sm" variant="danger" onClick={() => setDeactivateTarget(s)}>
+                      Deactivate
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <span className="text-xs text-[var(--ink-subtle)]">—</span>
+              ),
           },
         ]}
       />

@@ -13,6 +13,7 @@ import {
   useToastStore,
 } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { useHasPermission } from '../lib/auth';
 import { useT } from '../lib/i18n';
 
 interface TransferRow {
@@ -29,6 +30,10 @@ export function TransfersPage() {
   const t = useT();
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const canCreate = useHasPermission('transfer.create');
+  const canApprove = useHasPermission('transfer.approve');
+  const canDispatch = useHasPermission('transfer.dispatch');
+  const canReceive = useHasPermission('transfer.receive');
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sourceWarehouseId, setSourceWarehouseId] = useState('');
@@ -147,15 +152,17 @@ export function TransfersPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[var(--text-page-title)] font-semibold text-[var(--ink-primary)]">{t('navTransfers')}</h1>
-        <Button
-          size="sm"
-          onClick={() => {
-            setFormError(null);
-            setDrawerOpen(true);
-          }}
-        >
-          + New Transfer
-        </Button>
+        {canCreate && (
+          <Button
+            size="sm"
+            onClick={() => {
+              setFormError(null);
+              setDrawerOpen(true);
+            }}
+          >
+            + New Transfer
+          </Button>
+        )}
       </div>
 
       <DataTable
@@ -187,7 +194,7 @@ export function TransfersPage() {
             align: 'right',
             render: (tr) => (
               <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-                {tr.status === 'draft' && (
+                {tr.status === 'draft' && canCreate && (
                   <>
                     <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ tr, op: 'submit' })}>
                       Submit
@@ -199,36 +206,46 @@ export function TransfersPage() {
                 )}
                 {tr.status === 'submitted' && (
                   <>
-                    <Button size="sm" variant="primary" onClick={() => setConfirmOp({ tr, op: 'approve' })}>
-                      Approve
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      onClick={() => {
-                        setRejectReason('');
-                        setRejectError(null);
-                        setRejectTarget(tr);
-                      }}
-                    >
-                      Reject
-                    </Button>
-                    <Button size="sm" variant="danger" onClick={() => setConfirmOp({ tr, op: 'cancel' })}>
-                      Cancel
-                    </Button>
+                    {canApprove && (
+                      <>
+                        <Button size="sm" variant="primary" onClick={() => setConfirmOp({ tr, op: 'approve' })}>
+                          Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => {
+                            setRejectReason('');
+                            setRejectError(null);
+                            setRejectTarget(tr);
+                          }}
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    )}
+                    {canCreate && (
+                      <Button size="sm" variant="danger" onClick={() => setConfirmOp({ tr, op: 'cancel' })}>
+                        Cancel
+                      </Button>
+                    )}
                   </>
                 )}
                 {tr.status === 'approved' && (
                   <>
-                    <Button size="sm" variant="primary" onClick={() => setConfirmOp({ tr, op: 'dispatch' })}>
-                      Dispatch
-                    </Button>
-                    <Button size="sm" variant="danger" onClick={() => setConfirmOp({ tr, op: 'cancel' })}>
-                      Cancel
-                    </Button>
+                    {canDispatch && (
+                      <Button size="sm" variant="primary" onClick={() => setConfirmOp({ tr, op: 'dispatch' })}>
+                        Dispatch
+                      </Button>
+                    )}
+                    {canCreate && (
+                      <Button size="sm" variant="danger" onClick={() => setConfirmOp({ tr, op: 'cancel' })}>
+                        Cancel
+                      </Button>
+                    )}
                   </>
                 )}
-                {tr.status === 'dispatched' && (
+                {tr.status === 'dispatched' && canReceive && (
                   <Button size="sm" variant="primary" onClick={() => setConfirmOp({ tr, op: 'receive' })}>
                     Receive
                   </Button>

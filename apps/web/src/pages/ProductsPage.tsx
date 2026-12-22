@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, ConfirmDialog, DataTable, Drawer, Input, Select, statusToBadgeVariant, useToastStore } from '../components/ui';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { useHasPermission } from '../lib/auth';
 import { downloadCsv } from '../lib/csv';
 import { useT } from '../lib/i18n';
 
@@ -35,6 +36,9 @@ export function ProductsPage() {
   const t = useT();
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const canCreate = useHasPermission('product.create');
+  const canUpdate = useHasPermission('product.update');
+  const canDelete = useHasPermission('product.delete');
 
   const [tab, setTab] = useState<'products' | 'categories' | 'units'>('products');
   const [search, setSearch] = useState('');
@@ -293,12 +297,14 @@ export function ProductsPage() {
               >
                 Export CSV
               </Button>
-              <Button size="sm" onClick={startCreate}>
-                + New Product
-              </Button>
+              {canCreate && (
+                <Button size="sm" onClick={startCreate}>
+                  + New Product
+                </Button>
+              )}
             </>
           )}
-          {tab === 'categories' && (
+          {tab === 'categories' && canCreate && (
             <Button
               size="sm"
               onClick={() => {
@@ -312,7 +318,7 @@ export function ProductsPage() {
               + New Category
             </Button>
           )}
-          {tab === 'units' && (
+          {tab === 'units' && canCreate && (
             <Button
               size="sm"
               onClick={() => {
@@ -390,10 +396,12 @@ export function ProductsPage() {
               align: 'right',
               render: (p) => (
                 <div className="inline-flex gap-1.5">
-                  <Button size="sm" variant="secondary" onClick={() => startEdit(p)}>
-                    Edit
-                  </Button>
-                  {p.status === 'active' && (
+                  {canUpdate && (
+                    <Button size="sm" variant="secondary" onClick={() => startEdit(p)}>
+                      Edit
+                    </Button>
+                  )}
+                  {canDelete && p.status === 'active' && (
                     <Button size="sm" variant="danger" onClick={() => setDeactivateTarget(p)}>
                       Deactivate
                     </Button>
@@ -431,21 +439,24 @@ export function ProductsPage() {
               key: 'actions',
               header: t('actions'),
               align: 'right',
-              render: (c) => (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    setEditingCat(c);
-                    setCatName(c.name);
-                    setCatParentId(c.parentId ?? '');
-                    setCatError(null);
-                    setCatDrawerOpen(true);
-                  }}
-                >
-                  Edit
-                </Button>
-              ),
+              render: (c) =>
+                canUpdate ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setEditingCat(c);
+                      setCatName(c.name);
+                      setCatParentId(c.parentId ?? '');
+                      setCatError(null);
+                      setCatDrawerOpen(true);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                ) : (
+                  <span className="text-xs text-[var(--ink-subtle)]">—</span>
+                ),
             },
           ]}
         />
@@ -473,21 +484,24 @@ export function ProductsPage() {
               key: 'actions',
               header: t('actions'),
               align: 'right',
-              render: (u) => (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    setEditingUnit(u);
-                    setUnitName(u.name);
-                    setUnitDimension(u.dimension);
-                    setUnitError(null);
-                    setUnitDrawerOpen(true);
-                  }}
-                >
-                  Edit
-                </Button>
-              ),
+              render: (u) =>
+                canUpdate ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setEditingUnit(u);
+                      setUnitName(u.name);
+                      setUnitDimension(u.dimension);
+                      setUnitError(null);
+                      setUnitDrawerOpen(true);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                ) : (
+                  <span className="text-xs text-[var(--ink-subtle)]">—</span>
+                ),
             },
           ]}
         />

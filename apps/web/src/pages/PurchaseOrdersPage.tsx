@@ -13,6 +13,7 @@ import {
 } from '../components/ui';
 import { DocumentDetailDrawer } from '../components/DocumentDetailDrawer';
 import { apiRequest, ApiClientError } from '../lib/api';
+import { useHasPermission } from '../lib/auth';
 import { useT } from '../lib/i18n';
 
 interface PurchaseOrderRow {
@@ -31,6 +32,9 @@ export function PurchaseOrdersPage() {
   const t = useT();
   const qc = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
+  const canCreate = useHasPermission('purchase.create');
+  const canUpdate = useHasPermission('purchase.update');
+  const canApprove = useHasPermission('purchase.approve');
 
   const [tab, setTab] = useState<'po' | 'pr'>('po');
   const [status, setStatus] = useState('');
@@ -307,20 +311,22 @@ export function PurchaseOrdersPage() {
                 <option value="rejected">Rejected</option>
                 <option value="cancelled">Cancelled</option>
               </select>
-              <Button
-                size="sm"
-                onClick={() => {
-                  setEditingPoId(null);
-                  setExpectedDate('');
-                  setPoItems([{ productId: '', orderedQuantity: '10', unitCost: '100' }]);
-                  setFormError(null);
-                  setDrawerOpen(true);
-                }}
-              >
-                + New PO
-              </Button>
+              {canCreate && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setEditingPoId(null);
+                    setExpectedDate('');
+                    setPoItems([{ productId: '', orderedQuantity: '10', unitCost: '100' }]);
+                    setFormError(null);
+                    setDrawerOpen(true);
+                  }}
+                >
+                  + New PO
+                </Button>
+              )}
             </>
-          ) : (
+          ) : canCreate ? (
             <Button
               size="sm"
               onClick={() => {
@@ -333,7 +339,7 @@ export function PurchaseOrdersPage() {
             >
               + New PR
             </Button>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -370,15 +376,19 @@ export function PurchaseOrdersPage() {
               <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
                 {po.status === 'draft' && (
                   <>
-                    <Button size="sm" variant="secondary" onClick={() => void startEditPo(po)}>
-                      Edit
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ po, action: 'submit' })}>
-                      Submit
-                    </Button>
+                    {canUpdate && (
+                      <Button size="sm" variant="secondary" onClick={() => void startEditPo(po)}>
+                        Edit
+                      </Button>
+                    )}
+                    {canCreate && (
+                      <Button size="sm" variant="secondary" onClick={() => setConfirmOp({ po, action: 'submit' })}>
+                        Submit
+                      </Button>
+                    )}
                   </>
                 )}
-                {po.status === 'submitted' && (
+                {po.status === 'submitted' && canApprove && (
                   <>
                     <Button size="sm" variant="primary" onClick={() => setConfirmOp({ po, action: 'approve' })}>
                       Approve
@@ -396,7 +406,7 @@ export function PurchaseOrdersPage() {
                     </Button>
                   </>
                 )}
-                {(po.status === 'draft' || po.status === 'approved') && (
+                {(po.status === 'draft' || po.status === 'approved') && canUpdate && (
                   <Button size="sm" variant="danger" onClick={() => setConfirmOp({ po, action: 'cancel' })}>
                     Cancel
                   </Button>
@@ -436,12 +446,12 @@ export function PurchaseOrdersPage() {
               align: 'right',
               render: (pr) => (
                 <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-                  {pr.status === 'draft' && (
+                  {pr.status === 'draft' && canCreate && (
                     <Button size="sm" variant="secondary" onClick={() => prAction.mutate({ id: pr.id, op: 'submit' })}>
                       Submit
                     </Button>
                   )}
-                  {pr.status === 'submitted' && (
+                  {pr.status === 'submitted' && canApprove && (
                     <>
                       <Button size="sm" variant="primary" onClick={() => prAction.mutate({ id: pr.id, op: 'approve' })}>
                         Approve
@@ -451,7 +461,7 @@ export function PurchaseOrdersPage() {
                       </Button>
                     </>
                   )}
-                  {pr.status === 'approved' && (
+                  {pr.status === 'approved' && canCreate && (
                     <Button size="sm" variant="primary" onClick={() => setConvertPrId(pr.id)}>
                       Convert to PO
                     </Button>
