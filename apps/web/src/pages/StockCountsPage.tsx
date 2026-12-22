@@ -51,7 +51,7 @@ export function StockCountsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmOp, setConfirmOp] = useState<{ count: StockCountRow; op: 'submit' | 'reconcile' | 'cancel' } | null>(null);
   const [warehouseId, setWarehouseId] = useState('');
-  const [referencePeriod, setReferencePeriod] = useState('2026-12');
+  const [referencePeriod, setReferencePeriod] = useState(() => new Date().toISOString().slice(0, 7));
   const [formError, setFormError] = useState<string | null>(null);
 
   const counts = useQuery({
@@ -484,10 +484,10 @@ export function StockCountsPage() {
             ))}
           </Select>
           <Input
+            type="month"
             label="Reference Period *"
             value={referencePeriod}
             onChange={(e) => setReferencePeriod(e.target.value)}
-            placeholder="2026-12"
           />
           {formError && (
             <div
