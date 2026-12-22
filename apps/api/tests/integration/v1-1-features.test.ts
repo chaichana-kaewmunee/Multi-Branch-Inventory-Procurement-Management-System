@@ -10,7 +10,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Elysia } from 'elysia';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { closeDb, getDb, schema, seedRbac } from '@stockflow/database';
 import { createSession } from '../../src/auth/service.js';
 import { postStockMovement } from '../../src/inventory/stock.js';
