@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState } from '../components/AsyncState';
 import { Badge, DataTable } from '../components/ui';
 import { apiRequest } from '../lib/api';
-import { useAuthStore, useHasPermission } from '../lib/auth';
+import { useHasPermission } from '../lib/auth';
 import { useT } from '../lib/i18n';
 
 interface DashboardData {
@@ -28,7 +28,6 @@ interface LowStockRow {
 
 export function DashboardPage() {
   const t = useT();
-  const user = useAuthStore((s) => s.user);
   const canReadReports = useHasPermission('report.read');
   const canReadProducts = useHasPermission('product.read');
   const canReadWarehouses = useHasPermission('warehouse.read');
@@ -69,7 +68,7 @@ export function DashboardPage() {
             {t('navDashboard')}
           </h1>
           <p className="mt-1 text-xs text-[var(--ink-muted)]">
-            {user?.displayName || user?.email}
+            {t('appSubtitle')}
           </p>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

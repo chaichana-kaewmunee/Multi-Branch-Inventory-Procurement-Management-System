@@ -13,8 +13,8 @@ import { SESSION_COOKIE, clearSessionCookie, readCookie, resolveClientIp, sessio
 import { createRateLimiter } from '../auth/rate-limit.js';
 import { env } from '../env.js';
 
-const loginLimiter = createRateLimiter(10, 15 * 60 * 1000);
-const registerLimiter = createRateLimiter(5, 15 * 60 * 1000);
+const loginLimiter = createRateLimiter(env.nodeEnv === 'production' ? 10 : 100, 15 * 60 * 1000);
+const registerLimiter = createRateLimiter(env.nodeEnv === 'production' ? 5 : 50, 15 * 60 * 1000);
 
 function getPeerIp(request: Request, server: { requestIP?: (req: Request) => { address: string } | null } | null): string | null {
   try {

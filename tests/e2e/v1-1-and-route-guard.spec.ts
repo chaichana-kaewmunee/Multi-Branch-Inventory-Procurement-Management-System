@@ -11,6 +11,7 @@ interface SeedData {
   manager: { email: string; password: string };
   owner: { email: string; password: string };
   branchBStaff: { email: string; password: string };
+  realStaff: { email: string; password: string };
 }
 
 let seed: SeedData;
@@ -41,7 +42,7 @@ test('route guard blocks unauthorized URLs and V1.1 PR + Stock Reservation flows
   });
 
   // 1. Staff logs in -> direct URL access to /reports & /settings/users redirects cleanly to / without Permission denied box
-  await loginUi(page, seed.branchBStaff.email, seed.branchBStaff.password);
+  await loginUi(page, seed.realStaff.email, seed.realStaff.password);
   await expect(page.getByText(/Permission denied/i)).toHaveCount(0);
   await page.goto('/reports');
   await expect(page).toHaveURL(/\/$/);

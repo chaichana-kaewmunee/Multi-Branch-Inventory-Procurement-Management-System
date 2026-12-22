@@ -67,6 +67,7 @@ async function createUser(email: string, displayName: string, roleName: string, 
 const manager = await createUser(`mr-mgr-${run}@stockflow.local`, 'MR Manager', 'manager', [brA!.id, brB!.id]);
 const owner = await createUser(`mr-own-${run}@stockflow.local`, 'MR Owner', 'owner', [brA!.id, brB!.id]);
 const branchBStaff = await createUser(`mr-brb-${run}@stockflow.local`, 'Branch B Staff', 'manager', [brB!.id]);
+const realStaff = await createUser(`mr-stf-${run}@stockflow.local`, 'MR Staff', 'staff', [brA!.id]);
 
 console.log(
   JSON.stringify({
@@ -79,6 +80,7 @@ console.log(
     manager,
     owner,
     branchBStaff,
+    realStaff,
   }),
 );
 await closeDb();
