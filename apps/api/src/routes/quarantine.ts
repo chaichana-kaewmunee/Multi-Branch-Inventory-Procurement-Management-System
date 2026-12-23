@@ -81,26 +81,24 @@ export const quarantineRoutes = new Elysia({ prefix: '/api/v1/quarantine' })
         return g.body;
       }
       const db = getDb();
-      const [record] = await db
-        .select()
-        .from(schema.quarantineRecords)
-        .where(and(eq(schema.quarantineRecords.id, params.id), eq(schema.quarantineRecords.organizationId, g.orgId)))
-        .limit(1);
-      if (!record) {
-        set.status = 404;
-        return errorBody('NOT_FOUND', 'Quarantine record not found');
-      }
-      const branchId = await resolveWarehouseBranch(g.orgId, record.warehouseId);
-      if (!g.isOrgWide && branchId && !g.branchIds.has(branchId)) {
-        set.status = 403;
-        return errorBody('FORBIDDEN', 'Branch out of scope');
-      }
-      if (record.status !== 'open') {
-        set.status = 409;
-        return errorBody('INVALID_STATE_TRANSITION', 'Quarantine record is already resolved');
-      }
+      const result = await db.transaction(async (tx) => {
+        const [record] = await tx
+          .select()
+          .from(schema.quarantineRecords)
+          .where(and(eq(schema.quarantineRecords.id, params.id), eq(schema.quarantineRecords.organizationId, g.orgId)))
+          .limit(1)
+          .for('update');
+        if (!record) {
+          return { ok: false as const, status: 404, body: errorBody('NOT_FOUND', 'Quarantine record not found') };
+        }
+        const branchId = await resolveWarehouseBranch(g.orgId, record.warehouseId);
+        if (!g.isOrgWide && (!branchId || !g.branchIds.has(branchId))) {
+          return { ok: false as const, status: 403, body: errorBody('FORBIDDEN', 'Branch out of scope') };
+        }
+        if (record.status !== 'open') {
+          return { ok: false as const, status: 409, body: errorBody('INVALID_STATE_TRANSITION', 'Quarantine record is already resolved') };
+        }
 
-      const [updated] = await db.transaction(async (tx) => {
         const [row] = await tx
           .update(schema.quarantineRecords)
           .set({
@@ -109,8 +107,11 @@ export const quarantineRoutes = new Elysia({ prefix: '/api/v1/quarantine' })
             resolvedBy: g.userId,
             resolvedAt: new Date(),
           })
-          .where(eq(schema.quarantineRecords.id, record.id))
+          .where(and(eq(schema.quarantineRecords.id, record.id), eq(schema.quarantineRecords.status, 'open')))
           .returning();
+        if (!row) {
+          return { ok: false as const, status: 409, body: errorBody('INVALID_STATE_TRANSITION', 'Quarantine record is already resolved') };
+        }
 
         await audit.log(
           {
@@ -123,9 +124,13 @@ export const quarantineRoutes = new Elysia({ prefix: '/api/v1/quarantine' })
           },
           tx,
         );
-        return [row];
+        return { ok: true as const, data: row };
       });
-      return { success: true, data: updated };
+      if (!result.ok) {
+        set.status = result.status;
+        return result.body;
+      }
+      return { success: true, data: result.data };
     },
     {
       params: t.Object({ id: uuid }),

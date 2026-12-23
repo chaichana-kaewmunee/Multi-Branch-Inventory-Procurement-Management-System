@@ -188,38 +188,49 @@ export const purchaseRequisitionRoutes = new Elysia({ prefix: '/api/v1/purchase-
         return g.body;
       }
       const db = getDb();
-      const [pr] = await db
-        .select()
-        .from(schema.purchaseRequisitions)
-        .where(and(eq(schema.purchaseRequisitions.id, params.id), eq(schema.purchaseRequisitions.organizationId, g.orgId)))
-        .limit(1);
-      if (!pr) {
-        set.status = 404;
-        return errorBody('NOT_FOUND', 'Purchase requisition not found');
+      const result = await db.transaction(async (tx) => {
+        const [pr] = await tx
+          .select()
+          .from(schema.purchaseRequisitions)
+          .where(and(eq(schema.purchaseRequisitions.id, params.id), eq(schema.purchaseRequisitions.organizationId, g.orgId)))
+          .limit(1)
+          .for('update');
+        if (!pr) {
+          return { ok: false as const, status: 404, body: errorBody('NOT_FOUND', 'Purchase requisition not found') };
+        }
+        const prBranchId = await resolveWarehouseBranch(g.orgId, pr.warehouseId);
+        if (!g.isOrgWide && (!prBranchId || !g.branchIds.has(prBranchId))) {
+          return { ok: false as const, status: 403, body: errorBody('FORBIDDEN', 'Branch out of scope') };
+        }
+        if (pr.status !== 'draft') {
+          return { ok: false as const, status: 409, body: errorBody('INVALID_STATE_TRANSITION', 'Only draft PRs can be submitted') };
+        }
+        if (pr.createdBy !== g.userId) {
+          return { ok: false as const, status: 403, body: errorBody('FORBIDDEN', 'Only the creator can submit this PR') };
+        }
+        const [updated] = await tx
+          .update(schema.purchaseRequisitions)
+          .set({ status: 'submitted' })
+          .where(and(eq(schema.purchaseRequisitions.id, pr.id), eq(schema.purchaseRequisitions.status, 'draft')))
+          .returning();
+        if (!updated) {
+          return { ok: false as const, status: 409, body: errorBody('INVALID_STATE_TRANSITION', 'Only draft PRs can be submitted') };
+        }
+        return { ok: true as const, data: updated, prBranchId };
+      });
+      if (!result.ok) {
+        set.status = result.status;
+        return result.body;
       }
-      if (pr.status !== 'draft') {
-        set.status = 409;
-        return errorBody('INVALID_STATE_TRANSITION', 'Only draft PRs can be submitted');
-      }
-      if (pr.createdBy !== g.userId) {
-        set.status = 403;
-        return errorBody('FORBIDDEN', 'Only the creator can submit this PR');
-      }
-      const [updated] = await db
-        .update(schema.purchaseRequisitions)
-        .set({ status: 'submitted' })
-        .where(eq(schema.purchaseRequisitions.id, pr.id))
-        .returning();
-      const prBranchId = await resolveWarehouseBranch(g.orgId, pr.warehouseId);
       await notifyApprovers({
         organizationId: g.orgId,
         permission: 'purchase.approve',
         excludeUserId: g.userId,
-        branchId: prBranchId,
-        title: `PR ${pr.documentNo} awaiting approval`,
-        body: `Purchase Requisition ${pr.documentNo} has been submitted for approval.`,
+        branchId: result.prBranchId,
+        title: `PR ${result.data.documentNo} awaiting approval`,
+        body: `Purchase Requisition ${result.data.documentNo} has been submitted for approval.`,
       });
-      return { success: true, data: updated };
+      return { success: true, data: result.data };
     },
     { params: t.Object({ id: uuid }) },
   )
@@ -232,29 +243,41 @@ export const purchaseRequisitionRoutes = new Elysia({ prefix: '/api/v1/purchase-
         return g.body;
       }
       const db = getDb();
-      const [pr] = await db
-        .select()
-        .from(schema.purchaseRequisitions)
-        .where(and(eq(schema.purchaseRequisitions.id, params.id), eq(schema.purchaseRequisitions.organizationId, g.orgId)))
-        .limit(1);
-      if (!pr) {
-        set.status = 404;
-        return errorBody('NOT_FOUND', 'Purchase requisition not found');
+      const result = await db.transaction(async (tx) => {
+        const [pr] = await tx
+          .select()
+          .from(schema.purchaseRequisitions)
+          .where(and(eq(schema.purchaseRequisitions.id, params.id), eq(schema.purchaseRequisitions.organizationId, g.orgId)))
+          .limit(1)
+          .for('update');
+        if (!pr) {
+          return { ok: false as const, status: 404, body: errorBody('NOT_FOUND', 'Purchase requisition not found') };
+        }
+        const prBranchId = await resolveWarehouseBranch(g.orgId, pr.warehouseId);
+        if (!g.isOrgWide && (!prBranchId || !g.branchIds.has(prBranchId))) {
+          return { ok: false as const, status: 403, body: errorBody('FORBIDDEN', 'Branch out of scope') };
+        }
+        if (pr.status !== 'submitted') {
+          return { ok: false as const, status: 409, body: errorBody('INVALID_STATE_TRANSITION', 'Only submitted PRs can be approved') };
+        }
+        if (pr.createdBy === g.userId) {
+          return { ok: false as const, status: 409, body: errorBody('SELF_APPROVAL_BLOCKED', 'Creator cannot approve their own PR') };
+        }
+        const [updated] = await tx
+          .update(schema.purchaseRequisitions)
+          .set({ status: 'approved', approvedBy: g.userId })
+          .where(and(eq(schema.purchaseRequisitions.id, pr.id), eq(schema.purchaseRequisitions.status, 'submitted')))
+          .returning();
+        if (!updated) {
+          return { ok: false as const, status: 409, body: errorBody('INVALID_STATE_TRANSITION', 'Only submitted PRs can be approved') };
+        }
+        return { ok: true as const, data: updated };
+      });
+      if (!result.ok) {
+        set.status = result.status;
+        return result.body;
       }
-      if (pr.status !== 'submitted') {
-        set.status = 409;
-        return errorBody('INVALID_STATE_TRANSITION', 'Only submitted PRs can be approved');
-      }
-      if (pr.createdBy === g.userId) {
-        set.status = 409;
-        return errorBody('SELF_APPROVAL_BLOCKED', 'Creator cannot approve their own PR');
-      }
-      const [updated] = await db
-        .update(schema.purchaseRequisitions)
-        .set({ status: 'approved', approvedBy: g.userId })
-        .where(eq(schema.purchaseRequisitions.id, pr.id))
-        .returning();
-      return { success: true, data: updated };
+      return { success: true, data: result.data };
     },
     { params: t.Object({ id: uuid }) },
   )
@@ -267,25 +290,38 @@ export const purchaseRequisitionRoutes = new Elysia({ prefix: '/api/v1/purchase-
         return g.body;
       }
       const db = getDb();
-      const [pr] = await db
-        .select()
-        .from(schema.purchaseRequisitions)
-        .where(and(eq(schema.purchaseRequisitions.id, params.id), eq(schema.purchaseRequisitions.organizationId, g.orgId)))
-        .limit(1);
-      if (!pr) {
-        set.status = 404;
-        return errorBody('NOT_FOUND', 'Purchase requisition not found');
+      const result = await db.transaction(async (tx) => {
+        const [pr] = await tx
+          .select()
+          .from(schema.purchaseRequisitions)
+          .where(and(eq(schema.purchaseRequisitions.id, params.id), eq(schema.purchaseRequisitions.organizationId, g.orgId)))
+          .limit(1)
+          .for('update');
+        if (!pr) {
+          return { ok: false as const, status: 404, body: errorBody('NOT_FOUND', 'Purchase requisition not found') };
+        }
+        const prBranchId = await resolveWarehouseBranch(g.orgId, pr.warehouseId);
+        if (!g.isOrgWide && (!prBranchId || !g.branchIds.has(prBranchId))) {
+          return { ok: false as const, status: 403, body: errorBody('FORBIDDEN', 'Branch out of scope') };
+        }
+        if (pr.status !== 'submitted') {
+          return { ok: false as const, status: 409, body: errorBody('INVALID_STATE_TRANSITION', 'Only submitted PRs can be rejected') };
+        }
+        const [updated] = await tx
+          .update(schema.purchaseRequisitions)
+          .set({ status: 'rejected' })
+          .where(and(eq(schema.purchaseRequisitions.id, pr.id), eq(schema.purchaseRequisitions.status, 'submitted')))
+          .returning();
+        if (!updated) {
+          return { ok: false as const, status: 409, body: errorBody('INVALID_STATE_TRANSITION', 'Only submitted PRs can be rejected') };
+        }
+        return { ok: true as const, data: updated };
+      });
+      if (!result.ok) {
+        set.status = result.status;
+        return result.body;
       }
-      if (pr.status !== 'submitted') {
-        set.status = 409;
-        return errorBody('INVALID_STATE_TRANSITION', 'Only submitted PRs can be rejected');
-      }
-      const [updated] = await db
-        .update(schema.purchaseRequisitions)
-        .set({ status: 'rejected' })
-        .where(eq(schema.purchaseRequisitions.id, pr.id))
-        .returning();
-      return { success: true, data: updated };
+      return { success: true, data: result.data };
     },
     { params: t.Object({ id: uuid }) },
   )
@@ -298,46 +334,64 @@ export const purchaseRequisitionRoutes = new Elysia({ prefix: '/api/v1/purchase-
         return g.body;
       }
       const db = getDb();
-      const [pr] = await db
-        .select()
-        .from(schema.purchaseRequisitions)
-        .where(and(eq(schema.purchaseRequisitions.id, params.id), eq(schema.purchaseRequisitions.organizationId, g.orgId)))
-        .limit(1);
-      if (!pr) {
-        set.status = 404;
-        return errorBody('NOT_FOUND', 'Purchase requisition not found');
-      }
-      if (pr.status !== 'approved') {
-        set.status = 409;
-        return errorBody('INVALID_STATE_TRANSITION', 'Only approved PRs can be converted to PO');
-      }
-      const items = await db
-        .select()
-        .from(schema.purchaseRequisitionItems)
-        .where(eq(schema.purchaseRequisitionItems.requisitionId, pr.id));
+      const result = await db.transaction(async (tx) => {
+        const [pr] = await tx
+          .select()
+          .from(schema.purchaseRequisitions)
+          .where(and(eq(schema.purchaseRequisitions.id, params.id), eq(schema.purchaseRequisitions.organizationId, g.orgId)))
+          .limit(1)
+          .for('update');
+        if (!pr) {
+          return { ok: false as const, status: 404, body: errorBody('NOT_FOUND', 'Purchase requisition not found') };
+        }
+        const prBranchId = await resolveWarehouseBranch(g.orgId, pr.warehouseId);
+        if (!g.isOrgWide && (!prBranchId || !g.branchIds.has(prBranchId))) {
+          return { ok: false as const, status: 403, body: errorBody('FORBIDDEN', 'Branch out of scope') };
+        }
+        if (pr.status !== 'approved') {
+          return { ok: false as const, status: 409, body: errorBody('INVALID_STATE_TRANSITION', 'Only approved PRs can be converted to PO') };
+        }
+        const items = await tx
+          .select()
+          .from(schema.purchaseRequisitionItems)
+          .where(eq(schema.purchaseRequisitionItems.requisitionId, pr.id));
 
-      const poRes = await createPurchaseOrder(g.orgId, g.userId, {
-        supplierId: body.supplierId,
-        warehouseId: pr.warehouseId,
-        expectedDate: pr.neededByDate ? pr.neededByDate.toISOString().slice(0, 10) : undefined,
-        items: items.map((i) => ({
-          productId: i.productId,
-          orderedQuantity: Number(i.quantity),
-          unitCost: Number(i.estimatedUnitCost),
-        })),
+        const poRes = await createPurchaseOrder(
+          g.orgId,
+          g.userId,
+          {
+            supplierId: body.supplierId,
+            warehouseId: pr.warehouseId,
+            expectedDate: pr.neededByDate ? pr.neededByDate.toISOString().slice(0, 10) : undefined,
+            items: items.map((i) => ({
+              productId: i.productId,
+              orderedQuantity: Number(i.quantity),
+              unitCost: Number(i.estimatedUnitCost),
+            })),
+          },
+          undefined,
+          tx,
+        );
+        if (!poRes.ok) {
+          return { ok: false as const, status: poRes.error.status, body: errorBody(poRes.error.code, poRes.error.message) };
+        }
+
+        const [updated] = await tx
+          .update(schema.purchaseRequisitions)
+          .set({ status: 'converted_to_po', convertedPoId: poRes.value.id })
+          .where(and(eq(schema.purchaseRequisitions.id, pr.id), eq(schema.purchaseRequisitions.status, 'approved')))
+          .returning();
+        if (!updated) {
+          return { ok: false as const, status: 409, body: errorBody('INVALID_STATE_TRANSITION', 'Only approved PRs can be converted to PO') };
+        }
+
+        return { ok: true as const, data: { requisition: updated, purchaseOrder: poRes.value } };
       });
-      if (!poRes.ok) {
-        set.status = poRes.error.status;
-        return errorBody(poRes.error.code, poRes.error.message);
+      if (!result.ok) {
+        set.status = result.status;
+        return result.body;
       }
-
-      const [updated] = await db
-        .update(schema.purchaseRequisitions)
-        .set({ status: 'converted_to_po', convertedPoId: poRes.value.id })
-        .where(eq(schema.purchaseRequisitions.id, pr.id))
-        .returning();
-
-      return { success: true, data: { requisition: updated, purchaseOrder: poRes.value } };
+      return { success: true, data: result.data };
     },
     {
       params: t.Object({ id: uuid }),

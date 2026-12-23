@@ -161,6 +161,8 @@ describe('Adjustment HTTP', () => {
     const adjId = draft.data!.id as string;
 
     const poster = await userWithRole('mgr-post-2', 'manager');
+    await req('POST', `/inventory/adjustments/${adjId}/submit`, s, orgA);
+    await req('POST', `/inventory/adjustments/${adjId}/approve`, poster, orgA);
     const idempotencyKey = `adjustment-post-${crypto.randomUUID()}`;
     const postRes = await req('POST', `/inventory/adjustments/${adjId}/post`, poster, orgA, undefined, { idempotencyKey });
     const posted = await json(postRes);
@@ -180,7 +182,12 @@ describe('Adjustment HTTP', () => {
       .select({ action: schema.auditLogs.action })
       .from(schema.auditLogs)
       .where(and(eq(schema.auditLogs.entityId, adjId), eq(schema.auditLogs.organizationId, orgA)));
-    expect(logs.map((l) => l.action).sort()).toEqual(['ADJUSTMENT_DRAFT_CREATED', 'ADJUSTMENT_POSTED']);
+    expect(logs.map((l) => l.action).sort()).toEqual([
+      'ADJUSTMENT_APPROVED',
+      'ADJUSTMENT_DRAFT_CREATED',
+      'ADJUSTMENT_POSTED',
+      'ADJUSTMENT_SUBMITTED',
+    ]);
 
     // Verify balance
     const [bal] = await db
@@ -207,6 +214,8 @@ describe('Adjustment HTTP', () => {
     const adjId = draft.data!.id;
 
     const poster = await userWithRole('mgr-neg-2', 'manager');
+    await req('POST', `/inventory/adjustments/${adjId}/submit`, s, orgA);
+    await req('POST', `/inventory/adjustments/${adjId}/approve`, poster, orgA);
     const postRes = await req('POST', `/inventory/adjustments/${adjId}/post`, poster, orgA);
     expect(postRes.status).toBe(400);
     expect((await json(postRes)).error?.message).toMatch(/Insufficient stock/);
@@ -243,6 +252,8 @@ describe('Adjustment HTTP', () => {
     for (const d of drafts) {
       if (!d) continue;
       const adj = d as Record<string, unknown>;
+      await req('POST', `/inventory/adjustments/${adj.id}/submit`, s, orgA);
+      await req('POST', `/inventory/adjustments/${adj.id}/approve`, seqPoster, orgA);
       const res = await req('POST', `/inventory/adjustments/${adj.id}/post`, seqPoster, orgA);
       const posted = await json(res);
       if (res.status !== 200) {

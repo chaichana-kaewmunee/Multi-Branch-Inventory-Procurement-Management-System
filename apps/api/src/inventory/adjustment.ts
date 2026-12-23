@@ -112,8 +112,8 @@ export class AdjustmentService {
         (body) => parseCachedRow<typeof schema.inventoryAdjustments.$inferSelect>(body, organizationId, ['createdAt', 'postedAt']),
       );
       if (cached) return cached;
-      if (adj.status !== 'draft' && adj.status !== 'approved') {
-        throw new Error('Adjustment is already posted or cancelled');
+      if (adj.status !== 'approved') {
+        throw new Error('Only approved adjustments can be posted');
       }
       if (adj.createdBy === userId) throw new Error('Creator cannot post their own adjustment');
 

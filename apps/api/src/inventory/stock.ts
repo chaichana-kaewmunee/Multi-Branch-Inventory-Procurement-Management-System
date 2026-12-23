@@ -191,7 +191,9 @@ async function applyPosting(
       and(
         eq(schema.stockBalances.warehouseId, p.warehouseId),
         eq(schema.stockBalances.productId, p.productId),
-        sql`${schema.stockBalances.quantity} + ${p.delta}::numeric >= 0`,
+        isReceipt
+          ? sql`${schema.stockBalances.quantity} + ${p.delta}::numeric >= 0`
+          : sql`${schema.stockBalances.quantity} + ${p.delta}::numeric >= ${schema.stockBalances.reservedQuantity}`,
       ),
     )
     .returning({ quantity: schema.stockBalances.quantity });

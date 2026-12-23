@@ -148,8 +148,8 @@ export class TransferService {
         (body) => parseCachedRow<typeof schema.stockTransfers.$inferSelect>(body, organizationId, ['createdAt', 'updatedAt', 'dispatchedAt', 'receivedAt']),
       );
       if (cached) return cached;
-      if (transfer.status !== 'draft' && transfer.status !== 'approved') {
-        throw new TransferError(400, 'INVALID_STATE', 'Only draft or approved transfers can be dispatched');
+      if (transfer.status !== 'approved') {
+        throw new TransferError(400, 'INVALID_STATE', 'Only approved transfers can be dispatched');
       }
 
       // Check destination state here; postStockMovements locks both warehouses

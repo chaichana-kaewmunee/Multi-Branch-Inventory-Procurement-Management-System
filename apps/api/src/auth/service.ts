@@ -769,6 +769,7 @@ export async function unlockUser(input: {
         and(
           eq(schema.memberships.organizationId, input.organizationId),
           eq(schema.memberships.userId, input.targetUserId),
+          eq(schema.memberships.status, 'active'),
         ),
       )
       .limit(1);

@@ -95,6 +95,7 @@ export async function createPurchaseOrder(
   userId: string,
   input: CreatePurchaseOrderInput,
   afterSupplierLock?: AfterSupplierLockHook,
+  externalTx?: Tx,
 ): Promise<Result<PurchaseOrderRow>> {
   if (!Array.isArray(input.items) || input.items.length === 0) {
     return fail(422, 'EMPTY_ITEMS', 'Purchase order needs at least one item');
@@ -124,7 +125,7 @@ export async function createPurchaseOrder(
   const year = new Date().getFullYear();
   const expectedDate = input.expectedDate ? new Date(input.expectedDate) : null;
 
-  return getDb().transaction(async (tx) => {
+  const run = async (tx: Tx): Promise<Result<PurchaseOrderRow>> => {
     // Shared lock: many POs may be created at once, but not while deactivate holds FOR UPDATE.
     const [supplier] = await tx
       .select({ isActive: schema.suppliers.isActive })
@@ -205,7 +206,8 @@ export async function createPurchaseOrder(
     );
 
     return ok(po!);
-  });
+  };
+  return externalTx ? run(externalTx) : getDb().transaction(run);
 }
 
 export const AUDIT_ACTIONS = { submit: 'PURCHASE_ORDER_SUBMITTED', approve: 'PURCHASE_ORDER_APPROVED', reject: 'PURCHASE_ORDER_REJECTED', cancel: 'PURCHASE_ORDER_CANCELLED' } as const;

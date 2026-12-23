@@ -355,6 +355,8 @@ describe('P1: Inventory Transaction Integrity & Last-Owner Concurrency (F7-F10, 
       destinationWarehouseId: whDst.id,
       items: [{ productId: prod!.id, quantity: '10.000', unitId: unitA!.id }],
     });
+    await TransferService.submit(trf.id, owner1.userId, orgA.id);
+    await TransferService.approve(trf.id, crypto.randomUUID(), orgA.id);
     await TransferService.dispatch(trf.id, owner1.userId, orgA.id);
 
     const deactWh = await deactivateWarehouse(orgA.id, owner1.userId, whDst.id);

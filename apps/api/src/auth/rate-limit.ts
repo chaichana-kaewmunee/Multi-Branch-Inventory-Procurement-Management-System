@@ -39,10 +39,7 @@ export function createRateLimiter(
         if (!entry && windows.size >= maxEntries) {
           prune(current);
           if (windows.size >= maxEntries) {
-            const oldestKey = windows.keys().next().value;
-            if (oldestKey !== undefined) {
-              windows.delete(oldestKey);
-            }
+            return false;
           }
         }
         windows.set(key, { start: current, count: 1 });

@@ -411,6 +411,8 @@ describe('Data Integrity & Concurrency Invariants', () => {
       destinationWarehouseId: whDest,
       items: [{ productId, quantity: '4', unitId }],
     });
+    await TransferService.submit(transfer.id, creatorId, orgId);
+    await TransferService.approve(transfer.id, approverId, orgId);
 
     // 5 parallel dispatches -> exactly 1 succeeds
     const dispatchResults = await Promise.allSettled(
@@ -701,6 +703,8 @@ describe('Data Integrity & Concurrency Invariants', () => {
       destinationWarehouseId: whDest,
       items: [{ productId, quantity: '2', unitId }],
     });
+    await TransferService.submit(transfer.id, creatorId, orgId);
+    await TransferService.approve(transfer.id, approverId, orgId);
     await TransferService.dispatch(transfer.id, creatorId, orgId);
     await TransferService.receive(transfer.id, approverId, orgId);
 

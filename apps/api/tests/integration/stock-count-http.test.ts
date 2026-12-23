@@ -184,8 +184,10 @@ describe('Stock Count HTTP', () => {
     expect(reconcileReplay.status).toBe(200);
     expect((await json(reconcileReplay)).data!.adjustmentId).toBe(adjustmentId);
 
-    // Post the generated adjustment (Separation of Duties: different approver/poster)
+    // Submit, approve, and post the generated adjustment (Separation of Duties: different approver/poster)
     const sPoster = await userWithRole('sc-poster', 'manager');
+    await req('POST', `/inventory/adjustments/${adjustmentId}/submit`, sMgr, orgA, {});
+    await req('POST', `/inventory/adjustments/${adjustmentId}/approve`, sPoster, orgA, {});
     const postAdjRes = await req('POST', `/inventory/adjustments/${adjustmentId}/post`, sPoster, orgA, {});
     expect(postAdjRes.status).toBe(200);
 

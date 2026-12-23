@@ -114,23 +114,26 @@ describe('posting refuses an inactive product', () => {
       items: [{ productId: p, quantityChange: '3', reason: 'count' }],
     });
 
-    // Deactivate the product after draft creation to exercise the post-time lockActiveProduct guard
+    const poster = crypto.randomUUID();
+    await AdjustmentService.submit(adj.id, actor, org);
+    await AdjustmentService.approve(adj.id, poster, org);
+
+    // Deactivate the product after approval to exercise the post-time lockActiveProduct guard
     await db
       .update(schema.products)
       .set({ status: 'inactive' })
       .where(eq(schema.products.id, p));
 
-    const poster = crypto.randomUUID();
     await expect(AdjustmentService.post(adj.id, poster, org)).rejects.toBeInstanceOf(
       InactiveProductError,
     );
 
-    // The whole post rolled back: the adjustment is still a draft and no stock was written.
+    // The whole post rolled back: the adjustment is still approved and no stock was written.
     const [stillDraft] = await db
       .select({ status: schema.inventoryAdjustments.status })
       .from(schema.inventoryAdjustments)
       .where(eq(schema.inventoryAdjustments.id, adj.id));
-    expect(stillDraft?.status).toBe('draft');
+    expect(stillDraft?.status).toBe('approved');
     expect(await stockOf(p)).toBeUndefined();
   });
 });

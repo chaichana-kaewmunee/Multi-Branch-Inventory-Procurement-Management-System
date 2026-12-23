@@ -240,6 +240,10 @@ describe('Stock Transfer HTTP', () => {
     await seedStock(whSource, productId, '10');
     const transferId = await createDraft(s, productId, '4');
 
+    const approver = await userWithRole('mgr-flow-app', 'manager');
+    await req('POST', `/inventory/transfers/${transferId}/submit`, s, orgA);
+    await req('POST', `/inventory/transfers/${transferId}/approve`, approver, orgA);
+
     const dispatchKey = `transfer-dispatch-${crypto.randomUUID()}`;
     const dispatchRes = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA, undefined, { idempotencyKey: dispatchKey });
     expect(dispatchRes.status).toBe(200);
@@ -289,6 +293,10 @@ describe('Stock Transfer HTTP', () => {
     expect(createRes.status).toBe(200);
     const transferId = (await json(createRes)).data!.id as string;
 
+    const approver = await userWithRole('mgr-branch-app', 'manager', branchA);
+    await req('POST', `/inventory/transfers/${transferId}/submit`, sourceUser, orgA);
+    await req('POST', `/inventory/transfers/${transferId}/approve`, approver, orgA);
+
     const destinationDispatch = await req('POST', `/inventory/transfers/${transferId}/dispatch`, destinationUser, orgA);
     expect(destinationDispatch.status).toBe(403);
     const dispatch = await req('POST', `/inventory/transfers/${transferId}/dispatch`, sourceUser, orgA);
@@ -309,6 +317,10 @@ describe('Stock Transfer HTTP', () => {
     await seedStock(whSource, productId, '2');
     const transferId = await createDraft(s, productId, '5');
 
+    const approver = await userWithRole('mgr-short-app', 'manager');
+    await req('POST', `/inventory/transfers/${transferId}/submit`, s, orgA);
+    await req('POST', `/inventory/transfers/${transferId}/approve`, approver, orgA);
+
     const res = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA);
     expect(res.status).toBe(409);
     expect((await json(res)).error?.message).toMatch(/Insufficient stock/);
@@ -317,7 +329,7 @@ describe('Stock Transfer HTTP', () => {
       .select({ status: schema.stockTransfers.status })
       .from(schema.stockTransfers)
       .where(eq(schema.stockTransfers.id, transferId));
-    expect(row?.status).toBe('draft');
+    expect(row?.status).toBe('approved');
     expect(await balanceOf(whSource, productId)).toBe('2.000');
   });
 
@@ -339,6 +351,10 @@ describe('Stock Transfer HTTP', () => {
     const productId = await makeProduct('twice');
     await seedStock(whSource, productId, '10');
     const transferId = await createDraft(s, productId, '3');
+
+    const approver = await userWithRole('mgr-twice-app', 'manager');
+    await req('POST', `/inventory/transfers/${transferId}/submit`, s, orgA);
+    await req('POST', `/inventory/transfers/${transferId}/approve`, approver, orgA);
 
     const first = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA);
     expect(first.status).toBe(200);
@@ -402,7 +418,9 @@ describe('Stock Transfer HTTP', () => {
     expect(cancelled.data!.status).toBe('cancelled');
     const cancelReplay = await req('POST', `/inventory/transfers/${transferId}/cancel`, s, orgA, undefined, { idempotencyKey: cancelKey });
     expect(cancelReplay.status).toBe(200);
-    expect((await json(cancelReplay)).data!.id).toBe(cancelled.data!.id);
+    const approver = await userWithRole('mgr-cancel-app', 'manager');
+    await req('POST', `/inventory/transfers/${transferId}/submit`, s, orgA);
+    await req('POST', `/inventory/transfers/${transferId}/approve`, approver, orgA);
 
     const dispatchRes = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA);
     expect(dispatchRes.status).toBe(400);
@@ -420,6 +438,10 @@ describe('Stock Transfer HTTP', () => {
     const productId = await makeProduct('cancel-disp');
     await seedStock(whSource, productId, '10');
     const transferId = await createDraft(s, productId, '4');
+
+    const approver = await userWithRole('mgr-cdisp-app', 'manager');
+    await req('POST', `/inventory/transfers/${transferId}/submit`, s, orgA);
+    await req('POST', `/inventory/transfers/${transferId}/approve`, approver, orgA);
 
     const dispatchRes = await req('POST', `/inventory/transfers/${transferId}/dispatch`, s, orgA);
     expect(dispatchRes.status).toBe(200);

@@ -486,27 +486,6 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
       }
 
       const db = getDb();
-      const email = body.email.trim().toLowerCase();
-      const [targetUser] = await db
-        .select({ id: schema.users.id, email: schema.users.email, displayName: schema.users.displayName, status: schema.users.status })
-        .from(schema.users)
-        .where(eq(schema.users.email, email))
-        .limit(1);
-      if (!targetUser || targetUser.status !== 'active') {
-        set.status = 404;
-        return errorBody('NOT_FOUND', 'Active user with this email was not found');
-      }
-
-      const [existingMembership] = await db
-        .select({ id: schema.memberships.id })
-        .from(schema.memberships)
-        .where(and(eq(schema.memberships.organizationId, g.orgId), eq(schema.memberships.userId, targetUser.id)))
-        .limit(1);
-      if (existingMembership) {
-        set.status = 409;
-        return errorBody('CONFLICT', 'User is already a member or has a pending invite in this organization');
-      }
-
       const [role] = await db
         .select({ id: schema.roles.id })
         .from(schema.roles)
@@ -528,41 +507,58 @@ export const userApprovalRoutes = new Elysia({ prefix: '/api/v1/users' })
         }
       }
 
-      const membership = await db.transaction(async (tx) => {
-        const [created] = await tx
-          .insert(schema.memberships)
-          .values({
-            organizationId: g.orgId,
-            userId: targetUser.id,
-            status: 'invited',
-            isDefault: false,
-          })
-          .returning({ id: schema.memberships.id, status: schema.memberships.status });
-        if (!created) throw new Error('Failed to create membership');
+      const email = body.email.trim().toLowerCase();
+      const [targetUser] = await db
+        .select({ id: schema.users.id, email: schema.users.email, status: schema.users.status })
+        .from(schema.users)
+        .where(eq(schema.users.email, email))
+        .limit(1);
 
-        await tx.insert(schema.membershipRoles).values({ membershipId: created.id, roleId: role.id });
-        if (uniqueBranchIds.length > 0) {
-          await tx
-            .insert(schema.userBranchAccess)
-            .values(uniqueBranchIds.map((branchId) => ({ membershipId: created.id, branchId })))
-            .onConflictDoNothing();
+      if (targetUser && targetUser.status === 'active') {
+        const [existingMembership] = await db
+          .select({ id: schema.memberships.id })
+          .from(schema.memberships)
+          .where(and(eq(schema.memberships.organizationId, g.orgId), eq(schema.memberships.userId, targetUser.id)))
+          .limit(1);
+
+        if (!existingMembership) {
+          await db.transaction(async (tx) => {
+            const [created] = await tx
+              .insert(schema.memberships)
+              .values({
+                organizationId: g.orgId,
+                userId: targetUser.id,
+                status: 'invited',
+                isDefault: false,
+              })
+              .onConflictDoNothing()
+              .returning({ id: schema.memberships.id });
+            if (!created) return;
+
+            await tx.insert(schema.membershipRoles).values({ membershipId: created.id, roleId: role.id });
+            if (uniqueBranchIds.length > 0) {
+              await tx
+                .insert(schema.userBranchAccess)
+                .values(uniqueBranchIds.map((branchId) => ({ membershipId: created.id, branchId })))
+                .onConflictDoNothing();
+            }
+            await new AuditService().log(
+              {
+                organizationId: g.orgId,
+                userId: g.userId,
+                action: 'member.invited',
+                entityType: 'membership',
+                entityId: created.id,
+                metadata: { email, roleName: body.roleName, branchIds: uniqueBranchIds },
+              },
+              tx,
+            );
+          });
         }
-        await new AuditService().log(
-          {
-            organizationId: g.orgId,
-            userId: g.userId,
-            action: 'member.invited',
-            entityType: 'membership',
-            entityId: created.id,
-            metadata: { email, roleName: body.roleName, branchIds: uniqueBranchIds },
-          },
-          tx,
-        );
-        return created;
-      });
+      }
 
-      set.status = 201;
-      return { success: true, data: { membershipId: membership.id, email: targetUser.email, status: membership.status } };
+      set.status = 202;
+      return { success: true, data: { accepted: true } };
     },
     {
       body: t.Object({

@@ -294,7 +294,7 @@ describe('V1.1 Zero-Budget Enhancements integration', () => {
       roleName: 'staff',
       branchIds: [branchId],
     });
-    expect(invRes.status).toBe(201);
+    expect(invRes.status).toBe(202);
 
     const acceptRes = await req('POST', `/api/v1/organizations/${orgId}/accept`, inviteeSession, null, {});
     expect(acceptRes.status).toBe(200);
