@@ -71,7 +71,7 @@ features until it passes (proposal §11).
 - [x] Receive/adjust posting writes movement + balance atomically (BR-002/021).
       Verified: `tests/integration/adjustment-http.test.ts` verifies atomic posting and balance updates.
 - [x] Adjustment workflow states enforced; posting idempotent.
-      Verified: `tests/integration/adjustment-http.test.ts` verifies draft -> posted transition and validation.
+      Verified: `tests/integration/adjustment-http.test.ts` verifies `draft -> submitted -> approved -> posted` transition and validation.
 - [x] Reconciliation SQL: `SUM(movements) == balance` for all rows — zero mismatches.
       Verified: `tests/integration/reconciliation.test.ts` (3/3 on `stockflow_verify`). The service is not exposed over HTTP yet; the gate does not require a route.
 - [x] C-01, C-02, C-07 concurrency tests pass (never negative; no double effect). Evidence: `tests/integration/concurrency-stock.test.ts` (4/4), plus ODR-06 ledger immutability test.
@@ -112,7 +112,7 @@ features until it passes (proposal §11).
 - [x] Same-warehouse/self-state-violation rejections tested.
       Verified: `tests/integration/transfer-http.test.ts` (same-warehouse rejected with `400 SAME_WAREHOUSE_NOT_ALLOWED`; double dispatch, early receive, and post-dispatch cancel rejected).
 - [x] Stock count → variance → adjustment document → posting works end to end.
-      Verified: `tests/integration/stock-count-http.test.ts` (4/4: create → record items → submit variance `-3.000` → reconcile creates adjustment draft → post adjustment updates balance to `7.000` with `StockReconciliationService.verifyAll` mismatches = 0; zero-variance reconcile creates no adjustment).
+      Verified: `tests/integration/stock-count-http.test.ts` (4/4: create → record items → submit variance `-3.000` → reconcile creates adjustment draft → submit → approve → post adjustment updates balance to `7.000` with `StockReconciliationService.verifyAll` mismatches = 0; zero-variance reconcile creates no adjustment).
 - [x] Cancellation rules enforced everywhere.
       Verified: `tests/integration/transfer-http.test.ts` (draft cancel succeeds, dispatched cancel rejected with `409 INVALID_STATE_TRANSITION`) and `tests/integration/stock-count-http.test.ts` (counting cancel succeeds, reconciled cancel rejected with `409 INVALID_STATE_TRANSITION`).
 - **Evidence:** `bun run --cwd apps/api typecheck` (exit 0), `bun run --cwd apps/api lint` (exit 0), `bun run --cwd apps/api test:unit` (19/19 passed), `bun run --cwd apps/api test:integration` (106/106 passed across 22 files).

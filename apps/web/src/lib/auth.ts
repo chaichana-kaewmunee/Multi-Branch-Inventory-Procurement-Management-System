@@ -53,22 +53,30 @@ export function useHasPermission(permission: string): boolean {
   return activeOrg.permissions.includes(permission);
 }
 
-export async function hydrateAuth(): Promise<AuthUser | null> {
-  try {
-    const res = await fetch('/api/v1/auth/me', { credentials: 'include' });
-    if (!res.ok) {
+let inflightHydrate: Promise<AuthUser | null> | null = null;
+
+export function hydrateAuth(): Promise<AuthUser | null> {
+  if (inflightHydrate) return inflightHydrate;
+  inflightHydrate = (async () => {
+    try {
+      const res = await fetch('/api/v1/auth/me', { credentials: 'include' });
+      if (!res.ok) {
+        useAuthStore.getState().clear();
+        return null;
+      }
+      const json = (await res.json()) as { success: boolean; data?: AuthUser };
+      if (json.success && json.data) {
+        useAuthStore.getState().setUser(json.data);
+        return json.data;
+      }
       useAuthStore.getState().clear();
       return null;
+    } catch {
+      useAuthStore.getState().clear();
+      return null;
+    } finally {
+      inflightHydrate = null;
     }
-    const json = (await res.json()) as { success: boolean; data?: AuthUser };
-    if (json.success && json.data) {
-      useAuthStore.getState().setUser(json.data);
-      return json.data;
-    }
-    useAuthStore.getState().clear();
-    return null;
-  } catch {
-    useAuthStore.getState().clear();
-    return null;
-  }
+  })();
+  return inflightHydrate;
 }

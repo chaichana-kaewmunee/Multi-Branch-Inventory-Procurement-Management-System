@@ -96,9 +96,7 @@ scope list). The frontend uses this for permission-aware UI.
 | GET    | /branches · POST /branches     | branch.manage     |
 | GET    | /warehouses (list is public to members; mutations need warehouse.manage) | |
 
-**Invite flow (V1, no email):** create membership with status `invited` + roles
-+ branch scope; an admin can activate it immediately or the invited user
-accepts via their organizations list. Email delivery is out of scope V1.
+**Invite flow (V1, no email):** `POST /api/v1/users/invite` validates caller permissions/branches/role and returns a uniform `202 Accepted` (`{ accepted: true }`) to prevent cross-tenant email enumeration; for active users not yet in the organization, it creates an `invited` membership + roles + branch scope which the user can accept via `/api/v1/organizations/:id/accept`. `POST /api/v1/users/:id/unlock` clears login lockouts only for `active` members of the organization.
 
 ---
 
@@ -141,8 +139,7 @@ Errors: `SKU_DUPLICATE` (409), `VALIDATION_ERROR` (422).
 ```json
 { "warehouseId": "…", "reason": "Damaged goods", "items": [ { "productId": "…", "countedQuantity": 8 } ] }
 ```
-Posting applies `delta = counted − system` per line: increase → positive
-movement; decrease → negative movement (rejects if `system + delta < 0`).
+Posting requires `approved` status (`draft → submitted → approved → posted`) and applies `delta = counted − system` per line: increase → positive movement; decrease → negative movement (rejects if `system + delta < reserved_quantity`).
 
 ---
 
